@@ -32,6 +32,7 @@ import {
 import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../services/supplierRegistry.js';
+import { intercompanyManager } from '../services/intercompanyManager.js';
 import { tenderPromptManager } from '../modules/tenders/tenderPromptManager.js';
 import {
   getActiveTendersRadar,
@@ -500,7 +501,7 @@ ${
     try {
       const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
       const profile = await supplierTaxLookup.lookupCnpj(req.params.cnpj, { forceRefresh });
-      const { supplier: registered, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
+      const { supplier: registered, isNew, skippedAsGroupEntity } = supplierRegistry.registerOrUpdateFromProfile(profile, {
         channel: 'web_panel',
         consultedBy: (req as any).user || 'Painel Web',
         incrementConsultation: true,
@@ -508,7 +509,14 @@ ${
       sseManager.broadcast('suppliers:updated', {
         totalSuppliers: supplierRegistry.listSuppliers().length,
       });
-      res.json({ success: true, supplier: profile, registered, isNew });
+      res.json({
+        success: true,
+        supplier: profile,
+        registered,
+        isNew,
+        skippedAsGroupEntity: Boolean(skippedAsGroupEntity),
+        intercompanyEntity: skippedAsGroupEntity ? intercompanyManager.getEntity(profile.cnpj) : null,
+      });
     } catch (err: any) {
       res.status(400).json({ success: false, error: err?.message || String(err) });
     }
@@ -553,6 +561,88 @@ ${
   app.delete('/api/tax/suppliers/:cnpj', (req, res) => {
     const ok = supplierRegistry.deleteSupplier(req.params.cnpj);
     res.json({ success: ok });
+  });
+
+  // ---- INTERCOMPANY & INCORPORAÇÕES DO GRUPO BRSUPER (SEPARADO DE FORNECEDORES) ----
+  app.get('/api/intercompany', (_req, res) => {
+    res.json({
+      entities: intercompanyManager.listEntities(),
+      learnings: intercompanyManager.listLearnings(),
+    });
+  });
+
+  app.post('/api/intercompany/entities', (req, res) => {
+    const body = req.body || {};
+    if (!body.cnpj || !body.legalName) {
+      return res.status(400).json({ error: 'CNPJ e Razão Social são obrigatórios.' });
+    }
+    const { entity, isNew } = intercompanyManager.upsertEntity(body);
+    // Garante remoção imediata da base de fornecedores externos caso existisse lá
+    supplierRegistry.deleteSupplier(entity.cnpj);
+    res.json({
+      success: true,
+      isNew,
+      entity,
+      entities: intercompanyManager.listEntities(),
+    });
+  });
+
+  app.delete('/api/intercompany/entities/:cnpj', (req, res) => {
+    const ok = intercompanyManager.deleteEntity(req.params.cnpj);
+    res.json({ success: ok, entities: intercompanyManager.listEntities() });
+  });
+
+  app.post('/api/intercompany/reclassify-supplier/:cnpj', (req, res) => {
+    const sup = supplierRegistry.getSupplier(req.params.cnpj);
+    if (!sup) return res.status(404).json({ error: 'Fornecedor não encontrado na base.' });
+    const role = req.body?.role || (sup.registrationStatus?.toUpperCase().includes('BAIXAD') ? 'incorporada' : 'coligada_grupo');
+    const { entity } = intercompanyManager.upsertEntity({
+      cnpj: sup.cnpj,
+      legalName: sup.legalName,
+      tradeName: sup.tradeName || sup.legalName,
+      role,
+      uf: sup.uf,
+      municipality: sup.municipality,
+      registrationStatus: sup.registrationStatus,
+      taxRegime: sup.inferredCurrentRegime,
+      mainCnae: `${sup.mainCnaeCode} — ${sup.mainCnaeDescription}`,
+      notes: req.body?.notes || 'Movida da base de fornecedores para o contexto de Intercompany / Incorporações.',
+    });
+    supplierRegistry.deleteSupplier(sup.cnpj);
+    sseManager.broadcast('suppliers:updated', { totalSuppliers: supplierRegistry.listSuppliers().length });
+    res.json({ success: true, entity });
+  });
+
+  app.post('/api/intercompany/learnings', (req, res) => {
+    const { title, category, sourceDocument, summary, taxImpactOnBrSuper } = req.body || {};
+    if (!title || !summary) {
+      return res.status(400).json({ error: 'Título e síntese são obrigatórios.' });
+    }
+    const learning = intercompanyManager.addLearning({
+      title,
+      category: category || 'intercompany',
+      sourceDocument,
+      summary,
+      taxImpactOnBrSuper: taxImpactOnBrSuper || summary,
+    });
+    res.json({ success: true, learning, learnings: intercompanyManager.listLearnings() });
+  });
+
+  app.delete('/api/intercompany/learnings/:id', (req, res) => {
+    const ok = intercompanyManager.deleteLearning(req.params.id);
+    res.json({ success: ok, learnings: intercompanyManager.listLearnings() });
+  });
+
+  app.post('/api/intercompany/cleanup', (_req, res) => {
+    const removedFromSuppliers = supplierRegistry.purgeGroupEntitiesFromSuppliers();
+    const reclassifiedAnalyses = taxKnowledgeBase.autoReclassifyIncorporationAnalyses();
+    res.json({
+      success: true,
+      removedFromSuppliers,
+      reclassifiedAnalyses,
+      remainingSuppliers: supplierRegistry.listSuppliers().length,
+      intercompanyEntities: intercompanyManager.listEntities().length,
+    });
   });
 
   // ---- BASE DE LEGISLAÇÃO ----

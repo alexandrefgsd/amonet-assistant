@@ -46,6 +46,7 @@ export type TaxSavingsType =
   | 'orientacao_preventiva';
 
 export type TaxAnalysisDecisionStatus = 'pendente' | 'economia_confirmada' | 'nao_fechado';
+export type TaxAnalysisContextScope = 'fornecedor_externo' | 'intercompany_incorporacao';
 
 export interface TaxFinancialMetrics {
   category:
@@ -84,6 +85,7 @@ export interface TaxAnalysisRecord {
     inferredCurrentRegime: string;
   }>;
   financialMetrics?: TaxFinancialMetrics | null;
+  contextScope?: TaxAnalysisContextScope;
   decisionStatus?: TaxAnalysisDecisionStatus;
   confirmedSavingsBrl?: number | null;
   decisionNotes?: string;
@@ -98,6 +100,7 @@ export interface TaxAnalysisRecord {
 export interface TaxSavingsSummary {
   periodDays: number | null; // null = todo o histórico
   totalConsultations: number;
+  intercompanyConsultationsCount: number;
   consultationsWithFinancialImpact: number;
   preventiveConsultations: number;
   totalGrossVolumeAnalyzedBrl: number;
@@ -297,6 +300,9 @@ class TaxKnowledgeBaseManager {
         if (Array.isArray(parsed)) this.analyses = parsed;
       }
     } catch {}
+
+    // Reclassifica automaticamente análises de incorporação/intercompany já gravadas para separá-las dos KPIs de fornecedores
+    this.autoReclassifyIncorporationAnalyses();
 
     try {
       if (fs.existsSync(GROUP_MEM_FILE)) {
@@ -565,10 +571,61 @@ class TaxKnowledgeBaseManager {
     return rec;
   }
 
+  public updateAnalysisScope(id: string, scope: TaxAnalysisContextScope): TaxAnalysisRecord | null {
+    this.ensureLoaded();
+    const rec = this.analyses.find((a) => a.id === id);
+    if (!rec) return null;
+    rec.contextScope = scope;
+    if (scope === 'intercompany_incorporacao') {
+      rec.financialMetrics = null;
+      rec.confirmedSavingsBrl = null;
+      rec.decisionStatus = 'pendente';
+    }
+    this.saveAnalyses();
+    return rec;
+  }
+
+  public autoReclassifyIncorporationAnalyses(): number {
+    this.ensureLoaded();
+    let changed = 0;
+    const isIncText = (txt: string) => {
+      const n = (txt || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return (
+        n.includes('incorporacao') ||
+        n.includes('incorporacoes') ||
+        n.includes('intercompany') ||
+        n.includes('ata de age') ||
+        n.includes('reorganizacao intragrupo') ||
+        n.includes('reorganizacao societaria')
+      );
+    };
+
+    for (const rec of this.analyses) {
+      if (rec.contextScope === 'intercompany_incorporacao') continue;
+      const attNames = (rec.attachments || []).map((a) => a.name).join(' ');
+      if (isIncText(`${rec.requestSummary} ${attNames} ${(rec.responseText || '').slice(0, 500)}`)) {
+        rec.contextScope = 'intercompany_incorporacao';
+        rec.financialMetrics = null;
+        rec.confirmedSavingsBrl = null;
+        changed++;
+      }
+    }
+
+    if (changed > 0) this.saveAnalyses();
+    return changed;
+  }
+
   public getSavingsSummary(periodDays: number | null = 30): TaxSavingsSummary {
     this.ensureLoaded();
     const cutoff = periodDays && periodDays > 0 ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : 0;
-    const filtered = this.analyses.filter((a) => new Date(a.timestamp).getTime() >= cutoff);
+    const periodAll = this.analyses.filter((a) => new Date(a.timestamp).getTime() >= cutoff);
+    const intercompanyConsultationsCount = periodAll.filter(
+      (a) => a.contextScope === 'intercompany_incorporacao'
+    ).length;
+    const filtered = periodAll.filter((a) => a.contextScope !== 'intercompany_incorporacao');
 
     const bySavingsType: TaxSavingsSummary['bySavingsType'] = {
       comparativo_fornecedor: {
@@ -699,6 +756,7 @@ class TaxKnowledgeBaseManager {
     return {
       periodDays,
       totalConsultations: filtered.length,
+      intercompanyConsultationsCount,
       consultationsWithFinancialImpact,
       preventiveConsultations,
       totalGrossVolumeAnalyzedBrl: Number(totalGrossVolumeAnalyzedBrl.toFixed(2)),

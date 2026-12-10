@@ -95,6 +95,61 @@
       </div>
     </div>
 
+    <!-- Estrutura Societária: Intercompany & Empresas Incorporadas (Separado de Fornecedores) -->
+    <div class="glass-panel rounded-2xl p-5 space-y-4 border border-cyan-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="font-bold text-white">🏛️ Intercompany & Empresas Incorporadas (Grupo BrSuper)</h3>
+          <p class="text-xs text-slate-400">
+            Mapeamento societário e aprendizados de incorporação mantidos <strong class="text-cyan-300">estritamente separados da Base de Fornecedores Externos</strong>
+          </p>
+        </div>
+        <span class="text-xs px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 font-bold">
+          {{ intercompanyEntities.length }} entidade(s) • {{ intercompanyLearnings.length }} aprendizado(s)
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div v-for="ent in intercompanyEntities" :key="ent.cnpj" class="glass-card rounded-xl p-3.5 text-xs space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="font-bold text-white">{{ ent.legalName }}</div>
+              <div class="text-[11px] text-slate-400 font-mono">{{ ent.cnpjFormatted }} • {{ ent.municipality }}/{{ ent.uf }}</div>
+            </div>
+            <span
+              class="shrink-0 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border"
+              :class="
+                ent.role === 'incorporada'
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40'
+              "
+            >
+              {{ ent.role.replace('_', ' ') }}
+            </span>
+          </div>
+          <div class="text-[11px] text-slate-300">
+            <strong>Situação:</strong> {{ ent.registrationStatus }} • <strong>Regime:</strong> {{ ent.taxRegime }}
+          </div>
+          <div v-if="ent.incorporationDate" class="text-[11px] text-amber-300">
+            🔀 Incorporada em {{ ent.incorporationDate }} (efeitos {{ ent.effectiveRetroactiveDate || 'N/D' }})
+          </div>
+          <p v-if="ent.notes" class="text-[11px] text-slate-400 leading-relaxed">{{ ent.notes }}</p>
+        </div>
+      </div>
+
+      <div class="space-y-2 pt-2 border-t border-slate-800">
+        <h4 class="font-bold text-xs text-cyan-300 uppercase tracking-wider">🧠 Aprendizados Consolidados de Intercompany & Incorporações</h4>
+        <div v-for="lrn in intercompanyLearnings" :key="lrn.id" class="bg-slate-900/70 border border-slate-800 rounded-xl p-3.5 text-xs space-y-1">
+          <div class="flex items-start justify-between gap-2">
+            <div class="font-bold text-white">{{ lrn.title }}</div>
+            <button @click="deleteIntercompanyLearning(lrn.id)" class="text-[11px] text-rose-300 hover:underline cursor-pointer shrink-0">Excluir</button>
+          </div>
+          <p class="text-slate-300 leading-relaxed">{{ lrn.summary }}</p>
+          <p class="text-amber-200/90 leading-relaxed"><strong>Reflexo Tributário:</strong> {{ lrn.taxImpactOnBrSuper }}</p>
+        </div>
+      </div>
+    </div>
+
     <!-- Regras Internas da Contabilidade / Diretoria -->
     <div class="glass-panel rounded-2xl p-5 space-y-4">
       <h3 class="font-bold text-white">📌 Diretrizes & Pareceres Internos da Contabilidade BrSuper</h3>
@@ -145,6 +200,8 @@ import { apiFetch } from '../services/api';
 
 const companies = ref<any[]>([]);
 const rules = ref<any[]>([]);
+const intercompanyEntities = ref<any[]>([]);
+const intercompanyLearnings = ref<any[]>([]);
 const saveMsg = ref('');
 const newRuleTitle = ref('');
 const newRuleContent = ref('');
@@ -193,12 +250,24 @@ function startNewCompany() {
 }
 
 async function loadData() {
-  const [compRes, rulesRes] = await Promise.all([apiFetch('/api/companies'), apiFetch('/api/tax/rules')]);
+  const [compRes, rulesRes, icRes] = await Promise.all([
+    apiFetch('/api/companies'),
+    apiFetch('/api/tax/rules'),
+    apiFetch('/api/intercompany'),
+  ]);
   companies.value = compRes.companies || [];
   rules.value = rulesRes.rules || [];
+  intercompanyEntities.value = icRes.entities || [];
+  intercompanyLearnings.value = icRes.learnings || [];
   if (companies.value.length > 0 && !form.value.id) {
     selectCompany(companies.value.find((c) => c.isDefault) || companies.value[0]);
   }
+}
+
+async function deleteIntercompanyLearning(id: string) {
+  if (!confirm('Remover este aprendizado de Intercompany/Incorporação?')) return;
+  await apiFetch(`/api/intercompany/learnings/${id}`, { method: 'DELETE' });
+  await loadData();
 }
 
 async function saveCompany() {

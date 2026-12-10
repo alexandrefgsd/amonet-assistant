@@ -24,7 +24,8 @@ Sistema de agente inteligente corporativo, modular e totalmente apartado da Cora
 ## Comandos Rápidos no Grupo WhatsApp
 
 - `#optante <CNPJ>` (ou `#cnpj <CNPJ>`) — Consulta oficial do enquadramento tributário do fornecedor (Simples Nacional, MEI, Histórico Lucro Real/Presumido RFB, UF, CNAE, IE), cadastra automaticamente o fornecedor na base e sinaliza alternativas cadastradas
-- `#fornecedores [busca]` — Lista todos os fornecedores cadastrados automaticamente no ambiente com eficiência tributária e últimas cotações
+- `#fornecedores [busca]` — Lista todos os fornecedores externos cadastrados automaticamente no ambiente com eficiência tributária e últimas cotações
+- `#intercompany` (ou `#incorporacoes`) — Mostra o mapeamento societário das empresas do Grupo BrSuper / Incorporadas e os aprendizados intercompany (mantidos separados da base de fornecedores)
 - `#economia [dias|tudo]` — Gera resumo executivo consolidado do poder de economia gerado pelas consultas tributárias
 - `#historico [qtd]` — Lista o histórico recente das consultas tributárias com valores e economias mapeadas
 - `#ajuda` — Exibe o guia de uso da Amonet

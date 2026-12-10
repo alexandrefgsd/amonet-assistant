@@ -317,7 +317,13 @@
             </div>
             <div class="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
               <span
-                v-if="(item.financialMetrics?.estimatedSavingsBrl || 0) > 0"
+                v-if="item.contextScope === 'intercompany_incorporacao'"
+                class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
+              >
+                🏛️ Intercompany / Incorporação
+              </span>
+              <span
+                v-else-if="(item.financialMetrics?.estimatedSavingsBrl || 0) > 0"
                 class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
               >
                 💰 {{ formatBrl(item.financialMetrics.estimatedSavingsBrl) }}

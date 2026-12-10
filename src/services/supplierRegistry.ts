@@ -7,6 +7,7 @@ import {
   cleanCnpjDigits,
   formatCnpj,
 } from './supplierTaxLookup.js';
+import { intercompanyManager } from './intercompanyManager.js';
 
 export type TaxEfficiencyRating = 'alta' | 'media' | 'baixa' | 'risco';
 
@@ -154,8 +155,29 @@ class SupplierRegistryManager {
       console.warn('[SupplierRegistry] Aviso ao carregar cadastro de fornecedores:', err);
     }
 
-    // Sincronizar automaticamente qualquer CNPJ já presente no cache RFB que ainda não esteja no cadastro
+    // Sincronizar automaticamente CNPJs externos do cache RFB e purgar empresas do Grupo BrSuper/Intercompany
     this.syncFromLookupCache();
+    this.purgeGroupEntitiesFromSuppliers();
+  }
+
+  /**
+   * Remove da base de fornecedores externos qualquer CNPJ pertencente ao Grupo BrSuper / Intercompany / Incorporadas
+   */
+  public purgeGroupEntitiesFromSuppliers(): string[] {
+    const removed: string[] = [];
+    for (const cnpj of Object.keys(this.suppliers)) {
+      if (intercompanyManager.isGroupOrIntercompanyCnpj(cnpj)) {
+        removed.push(this.suppliers[cnpj].legalName || cnpj);
+        delete this.suppliers[cnpj];
+      }
+    }
+    if (removed.length > 0) {
+      this.save();
+      console.log(
+        `[SupplierRegistry] 🧹 Removidas ${removed.length} empresa(s) do Grupo BrSuper/Intercompany da lista de fornecedores externos: ${removed.join(', ')}`
+      );
+    }
+    return removed;
   }
 
   private save(): void {
@@ -174,6 +196,9 @@ class SupplierRegistryManager {
     try {
       const cached = supplierTaxLookup.listCachedSuppliers();
       for (const p of cached) {
+        if (intercompanyManager.isGroupOrIntercompanyCnpj(p.cnpj)) {
+          continue;
+        }
         if (!this.suppliers[p.cnpj]) {
           this.registerOrUpdateFromProfile(p, {
             channel: 'whatsapp_group',
@@ -188,7 +213,8 @@ class SupplierRegistryManager {
   }
 
   /**
-   * Cadastra automaticamente um novo fornecedor ou atualiza seu cadastro quando um CNPJ é consultado
+   * Cadastra automaticamente um novo fornecedor EXTERNO ou atualiza seu cadastro quando um CNPJ é consultado.
+   * Empresas do Grupo BrSuper / Intercompany / Incorporadas são mantidas estritamente fora desta base.
    */
   public registerOrUpdateFromProfile(
     profile: SupplierTaxProfile,
@@ -197,9 +223,14 @@ class SupplierRegistryManager {
       consultedBy?: string;
       incrementConsultation?: boolean;
     }
-  ): { supplier: RegisteredSupplier; isNew: boolean } {
+  ): { supplier: RegisteredSupplier | null; isNew: boolean; skippedAsGroupEntity?: boolean } {
     this.ensureLoaded();
     const digits = cleanCnpjDigits(profile.cnpj);
+
+    if (intercompanyManager.isGroupOrIntercompanyCnpj(digits)) {
+      intercompanyManager.upsertFromTaxProfile(profile);
+      return { supplier: null, isNew: false, skippedAsGroupEntity: true };
+    }
     const existing = this.suppliers[digits];
     const isNew = !existing;
     const now = new Date().toISOString();

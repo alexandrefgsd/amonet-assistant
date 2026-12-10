@@ -132,6 +132,13 @@
               <span class="text-xs font-bold px-2.5 py-1 rounded-full border uppercase" :class="effBadge(selected.efficiencyRating)">
                 Eficiência {{ selected.efficiencyRating }}
               </span>
+              <button
+                @click="moveToIntercompany"
+                class="text-xs px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer"
+                title="Remover da lista de fornecedores externos e mover para o contexto de Intercompany / Incorporações"
+              >
+                🏛️ Mover p/ Grupo
+              </button>
               <button @click="deleteCurrent" class="text-xs px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 cursor-pointer">
                 Remover
               </button>
@@ -298,9 +305,13 @@ async function registerByCnpj() {
   try {
     const res = await apiFetch(`/api/tax/supplier/${digits}?refresh=true`);
     newCnpj.value = '';
-    bannerMsg.value = res.isNew
-      ? `✅ Novo fornecedor cadastrado: ${res.registered.legalName} (Eficiência ${res.registered.efficiencyRating.toUpperCase()})!`
-      : `✅ Fornecedor atualizado: ${res.registered.legalName}.`;
+    if (res.skippedAsGroupEntity) {
+      bannerMsg.value = `🏛️ ${res.supplier.legalName} pertence ao Grupo BrSuper / Intercompany (mantida fora da base de fornecedores externos — veja na aba Empresas & Regras).`;
+    } else {
+      bannerMsg.value = res.isNew
+        ? `✅ Novo fornecedor externo cadastrado: ${res.registered.legalName} (Eficiência ${res.registered.efficiencyRating.toUpperCase()})!`
+        : `✅ Fornecedor atualizado: ${res.registered.legalName}.`;
+    }
     await loadSuppliers();
     if (res.registered) selectSupplier(res.registered);
   } catch (err: any) {
@@ -329,6 +340,15 @@ async function saveQuote() {
   quoteForm.value = { itemDescription: '', unitLabel: 'un', grossUnitPriceBrl: null, effectiveUnitCostBrl: null };
   showQuoteForm.value = false;
   bannerMsg.value = '✅ Preço de referência salvo no histórico do fornecedor!';
+  await loadSuppliers();
+}
+
+async function moveToIntercompany() {
+  if (!selected.value) return;
+  if (!confirm(`Mover ${selected.value.legalName} para o contexto de Intercompany / Incorporações do Grupo BrSuper (removendo de Fornecedores Externos)?`)) return;
+  await apiFetch(`/api/intercompany/reclassify-supplier/${selected.value.cnpj}`, { method: 'POST' });
+  bannerMsg.value = `🏛️ ${selected.value.legalName} movida para Intercompany / Incorporações (aba Empresas & Regras).`;
+  selected.value = null;
   await loadSuppliers();
 }
 

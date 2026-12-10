@@ -10,10 +10,12 @@ import {
   SupplierTaxProfile,
 } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry, RegisteredSupplier } from '../../services/supplierRegistry.js';
+import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { sseManager } from '../../server/sseManager.js';
 import {
   taxKnowledgeBase,
   TaxAnalysisRecord,
+  TaxAnalysisContextScope,
   TaxFinancialMetrics,
   TaxSavingsSummary,
   TaxSavingsType,
@@ -262,7 +264,9 @@ export async function backfillMissingFinancialMetrics(maxItems = 25): Promise<{
   updated: number;
 }> {
   const all = taxKnowledgeBase.listAnalyses(300);
-  const missing = all.filter((a) => !a.financialMetrics).slice(0, maxItems);
+  const missing = all
+    .filter((a) => !a.financialMetrics && a.contextScope !== 'intercompany_incorporacao')
+    .slice(0, maxItems);
   let updated = 0;
 
   for (const rec of missing) {
@@ -409,6 +413,47 @@ export async function generateExecutiveSavingsReport(periodDays: number | null =
   return { summary, reportMarkdown };
 }
 
+function detectIntercompanyOrIncorporationContext(params: {
+  text: string;
+  attachmentNames: string[];
+  detectedCnpjs: string[];
+}): boolean {
+  const blob = `${params.text} ${params.attachmentNames.join(' ')}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const keywords = [
+    'incorporacao',
+    'incorporacoes',
+    'intercompany',
+    'reorganizacao societaria',
+    'reorganizacao intragrupo',
+    'protocolo e justificacao',
+    'ata de age',
+    'estatuto social',
+    'cisao',
+    'fusao societaria',
+    'holding',
+    'empresas do grupo',
+    'empresas incorporadas',
+  ];
+
+  if (keywords.some((k) => blob.includes(k))) {
+    return true;
+  }
+
+  // Se houver CNPJs detectados e TODOS pertencerem ao Grupo BrSuper / Intercompany (nenhum fornecedor externo)
+  if (
+    params.detectedCnpjs.length > 0 &&
+    params.detectedCnpjs.every((c) => intercompanyManager.isGroupOrIntercompanyCnpj(c))
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<TaxAnalysisOutput> {
   const startedAt = Date.now();
   const company =
@@ -416,11 +461,12 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
     companyProfileManager.getDefaultProfile();
 
   const companyContext = companyProfileManager.formatProfileForPrompt(company.id);
+  const intercompanyContext = intercompanyManager.formatForPrompt();
   const legislationContext = taxKnowledgeBase.formatKnowledgeForPrompt(16);
   const internalRulesContext = taxKnowledgeBase.formatInternalRulesForPrompt();
   const nowStr = getBrasiliaDateString();
 
-  // 1. Detecção automática de CNPJs de fornecedores (texto + XML/CSV + PDF/imagem)
+  // 1. Detecção automática de CNPJs (texto + XML/CSV + PDF/imagem)
   const excludeCnpjs = company.cnpj ? [company.cnpj] : [];
   const textBlobForCnpj = [
     input.userText || '',
@@ -432,27 +478,50 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
     detectedCnpjs = await preExtractCnpjsFromVisualAttachments(input.attachments, excludeCnpjs);
   }
 
-  // 2. Consulta oficial RFB + CADASTRO AUTOMÁTICO na Base de Fornecedores da BrSuper
+  const attachmentNameList = (input.attachmentMeta || []).map((a) => a.name);
+  const isIntercompanyContext = detectIntercompanyOrIncorporationContext({
+    text: textBlobForCnpj,
+    attachmentNames: attachmentNameList,
+    detectedCnpjs,
+  });
+  const contextScope: TaxAnalysisContextScope = isIntercompanyContext
+    ? 'intercompany_incorporacao'
+    : 'fornecedor_externo';
+
+  // 2. Consulta oficial RFB separando estritamente Entidades do Grupo/Intercompany vs Fornecedores Externos
   const consultedSupplierProfiles: SupplierTaxProfile[] = [];
+  const externalSupplierProfiles: SupplierTaxProfile[] = [];
   const newlyRegisteredSuppliers: RegisteredSupplier[] = [];
-  for (const cnpj of detectedCnpjs.slice(0, 4)) {
+  const updatedGroupEntities: string[] = [];
+
+  for (const cnpj of detectedCnpjs.slice(0, 6)) {
     try {
       const profile = await supplierTaxLookup.lookupCnpj(cnpj);
       consultedSupplierProfiles.push(profile);
-      const { supplier, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
-        channel: input.channel,
-        consultedBy: input.senderName,
-        incrementConsultation: true,
-      });
-      if (isNew) {
-        newlyRegisteredSuppliers.push(supplier);
+
+      if (isIntercompanyContext || intercompanyManager.isGroupOrIntercompanyCnpj(profile.cnpj)) {
+        const inferredRole = profile.registrationStatus.toUpperCase().includes('BAIXAD')
+          ? 'incorporada'
+          : 'coligada_grupo';
+        const { entity } = intercompanyManager.upsertFromTaxProfile(profile, inferredRole);
+        updatedGroupEntities.push(`${entity.legalName} (${entity.cnpjFormatted})`);
+      } else {
+        externalSupplierProfiles.push(profile);
+        const { supplier, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
+          channel: input.channel,
+          consultedBy: input.senderName,
+          incrementConsultation: true,
+        });
+        if (isNew && supplier) {
+          newlyRegisteredSuppliers.push(supplier);
+        }
       }
     } catch (err: any) {
       console.warn(`[TaxEngine] Aviso ao consultar CNPJ ${cnpj}:`, err?.message || err);
     }
   }
 
-  if (consultedSupplierProfiles.length > 0) {
+  if (externalSupplierProfiles.length > 0) {
     sseManager.broadcast('suppliers:updated', {
       totalSuppliers: supplierRegistry.listSuppliers().length,
       newlyRegisteredCount: newlyRegisteredSuppliers.length,
@@ -462,24 +531,34 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
   const suppliersDossierBlock =
     consultedSupplierProfiles.length > 0
       ? [
-          '=== CONSULTA OFICIAL DE OPTANTE SIMPLES NACIONAL & REGIME TRIBUTÁRIO DOS FORNECEDORES (BASE RFB) ===',
-          ...consultedSupplierProfiles.map((p) => supplierTaxLookup.formatSupplierProfileForPrompt(p)),
-          '=== FIM DO DOSSIÊ DOS FORNECEDORES ===',
+          isIntercompanyContext
+            ? '=== CONSULTA OFICIAL RFB DAS ENTIDADES SOCIETÁRIAS / INTERCOMPANY ENVOLVIDAS ==='
+            : '=== CONSULTA OFICIAL DE OPTANTE SIMPLES NACIONAL & REGIME TRIBUTÁRIO DOS FORNECEDORES EXTERNOS (BASE RFB) ===',
+          ...consultedSupplierProfiles.map((p) => {
+            const isGroup = intercompanyManager.isGroupOrIntercompanyCnpj(p.cnpj);
+            const prefix = isGroup ? '[ENTIDADE DO GRUPO BRSUPER / INTERCOMPANY — NÃO É FORNECEDOR EXTERNO]\n' : '';
+            return prefix + supplierTaxLookup.formatSupplierProfileForPrompt(p);
+          }),
+          '=== FIM DO DOSSIÊ RFB ===',
         ].join('\n\n')
       : '';
 
-  // 2.1 Benchmarking cruzado com fornecedores JÁ CADASTRADOS no ambiente (mesmo item/CNAE ou maior efetividade tributária)
-  const comparableSuppliersBlock = supplierRegistry.formatComparableSuppliersForPrompt({
-    queryText: textBlobForCnpj,
-    currentCnpjs: consultedSupplierProfiles.map((p) => p.cnpj),
-    currentCnaes: consultedSupplierProfiles.map((p) => p.mainCnaeCode).filter(Boolean),
-  });
+  // 2.1 Benchmarking cruzado SOMENTE quando o contexto for de Fornecedor Externo (nunca misturar com incorporações!)
+  const comparableSuppliersBlock = !isIntercompanyContext
+    ? supplierRegistry.formatComparableSuppliersForPrompt({
+        queryText: textBlobForCnpj,
+        currentCnpjs: externalSupplierProfiles.map((p) => p.cnpj),
+        currentCnaes: externalSupplierProfiles.map((p) => p.mainCnaeCode).filter(Boolean),
+      })
+    : '';
 
   const systemInstruction = `Você é a **Amonet**, agente especialista sênior em **Análise de Eficiência Tributária de Fornecedores e Estruturação de Compras** para a **${company.legalName} (${company.tradeName})**, parte do **${config.organizationName}**.
 
 DATA E HORA OFICIAL ATUAL (Brasília): ${nowStr}
 
 ${companyContext}
+
+${intercompanyContext}
 
 === BASE DE LEGISLAÇÃO E ATUALIZAÇÕES TRIBUTÁRIAS DA AMONET ===
 ${legislationContext}
@@ -568,35 +647,53 @@ ${internalRulesContext}
     formattedWhatsAppMessage += `\n\n📚 *Fontes oficiais consultadas em tempo real:*\n${topSources}`;
   }
 
-  if (newlyRegisteredSuppliers.length > 0) {
+  if (!isIntercompanyContext && newlyRegisteredSuppliers.length > 0) {
     const regNames = newlyRegisteredSuppliers
       .map((s) => `*${s.legalName}* (\`${s.cnpjFormatted}\` • ${s.uf} • Eficiência ${s.efficiencyRating.toUpperCase()})`)
       .join('; ');
-    formattedWhatsAppMessage += `\n\n🏢 _Novo(s) fornecedor(es) cadastrado(s) automaticamente no ambiente da ${config.agentName}:_ ${regNames}`;
+    formattedWhatsAppMessage += `\n\n🏢 _Novo(s) fornecedor(es) externo(s) cadastrado(s) automaticamente na Base da ${config.agentName}:_ ${regNames}`;
+  } else if (isIntercompanyContext) {
+    formattedWhatsAppMessage += `\n\n🏛️ _Contexto registrado na base de *Intercompany & Incorporações do Grupo BrSuper* (mantido separado da base de fornecedores externos)._`;
   }
 
   const summary =
     cleanUserText.slice(0, 180) ||
     (attachmentNames ? `Análise de anexo(s): ${attachmentNames}` : 'Análise Tributária');
 
-  // Extrai métricas financeiras estruturadas (Poder de Economia) e cotações por fornecedor
-  const { metrics: financialMetrics, supplierQuotes } = await extractFinancialMetricsAndQuotes(
-    summary,
-    formattedWhatsAppMessage,
-    consultedSupplierProfiles.map((p) => ({
-      cnpj: p.cnpj,
-      legalName: p.legalName,
-      tradeName: p.tradeName,
-    }))
-  );
+  // Se for documento de Intercompany / Incorporação, registra aprendizado societário separado (NÃO extrai cotação de fornecedor!)
+  let financialMetrics: TaxFinancialMetrics | null = null;
+  let supplierQuotes: ExtractedSupplierQuote[] = [];
+
+  if (isIntercompanyContext) {
+    intercompanyManager.addLearning({
+      title: attachmentNames ? `Mapeamento Societário: ${attachmentNames}` : `Aprendizado Intercompany (${nowStr})`,
+      category: 'incorporacao',
+      sourceDocument: attachmentNames || undefined,
+      summary: summary,
+      taxImpactOnBrSuper: formattedWhatsAppMessage.slice(0, 700),
+    });
+  } else {
+    const extracted = await extractFinancialMetricsAndQuotes(
+      summary,
+      formattedWhatsAppMessage,
+      externalSupplierProfiles.map((p) => ({
+        cnpj: p.cnpj,
+        legalName: p.legalName,
+        tradeName: p.tradeName,
+      }))
+    );
+    financialMetrics = extracted.metrics;
+    supplierQuotes = extracted.supplierQuotes;
+  }
 
   const record = taxKnowledgeBase.recordAnalysis({
     channel: input.channel,
     senderName: input.senderName,
     companyId: company.id,
+    contextScope,
     requestSummary: summary,
     attachments: input.attachmentMeta || [],
-    consultedSuppliers: consultedSupplierProfiles.map((p) => ({
+    consultedSuppliers: externalSupplierProfiles.map((p) => ({
       cnpj: p.cnpj,
       cnpjFormatted: p.cnpjFormatted,
       legalName: p.legalName,
@@ -615,15 +712,15 @@ ${internalRulesContext}
     durationMs,
   });
 
-  // Vincular cotações extraídas ao histórico de cada fornecedor cadastrado na base
-  if (supplierQuotes.length > 0) {
+  // Vincular cotações extraídas SOMENTE aos fornecedores externos (nunca a empresas do grupo)
+  if (!isIntercompanyContext && supplierQuotes.length > 0) {
     for (const q of supplierQuotes) {
       let targetCnpj = q.cnpj && q.cnpj.length === 14 ? q.cnpj : null;
-      if (!targetCnpj && consultedSupplierProfiles.length === 1) {
-        targetCnpj = consultedSupplierProfiles[0].cnpj;
+      if (!targetCnpj && externalSupplierProfiles.length === 1) {
+        targetCnpj = externalSupplierProfiles[0].cnpj;
       } else if (!targetCnpj && q.supplierName) {
         const normName = q.supplierName.toLowerCase();
-        const match = consultedSupplierProfiles.find(
+        const match = externalSupplierProfiles.find(
           (p) =>
             p.legalName.toLowerCase().includes(normName) ||
             (p.tradeName && p.tradeName.toLowerCase().includes(normName))
@@ -631,7 +728,7 @@ ${internalRulesContext}
         if (match) targetCnpj = match.cnpj;
       }
 
-      if (targetCnpj) {
+      if (targetCnpj && !intercompanyManager.isGroupOrIntercompanyCnpj(targetCnpj)) {
         supplierRegistry.addQuoteToSupplier(targetCnpj, {
           analysisId: record.id,
           senderName: input.senderName,
