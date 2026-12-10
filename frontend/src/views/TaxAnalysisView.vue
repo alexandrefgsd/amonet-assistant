@@ -4,7 +4,7 @@
       <div>
         <h2 class="text-2xl font-extrabold text-white">⚖️ Análise Tributária de Fornecedor</h2>
         <p class="text-sm text-slate-400">
-          Simulador direto no painel e histórico completo das análises do grupo <span class="text-amber-300 font-semibold">Amonet no AnaliseTributoFornecedor</span>
+          Histórico auditável de consultas, <span class="text-emerald-300 font-semibold">Poder de Economia Tributária</span>, Consulta Optante RFB e Laboratório Web
         </p>
       </div>
       <button
@@ -15,13 +15,134 @@
       </button>
     </div>
 
-    <!-- Consulta Rápida Optante Simples Nacional / Regime do Fornecedor (CNPJ) -->
+    <!-- ========================================================== -->
+    <!-- PAINEL DE PODER DE ECONOMIA GERADO (ROI TRIBUTÁRIO)        -->
+    <!-- ========================================================== -->
+    <div class="glass-panel rounded-2xl p-5 space-y-4 border border-emerald-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="font-bold text-white flex items-center gap-2">
+            💰 Poder de Economia Gerado pelas Consultas — AS Informática S.A. (BrSuper)
+          </h3>
+          <p class="text-xs text-slate-400">
+            Consolidação automática das economias potenciais mapeadas e economias confirmadas nas decisões de compra
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex rounded-xl overflow-hidden border border-slate-700 text-xs">
+            <button
+              v-for="opt in periodOptions"
+              :key="String(opt.value)"
+              @click="selectPeriod(opt.value)"
+              class="px-3 py-1.5 font-semibold cursor-pointer transition"
+              :class="selectedPeriod === opt.value ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-slate-300 hover:bg-slate-800'"
+            >
+              {{ opt.label }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4 KPIs do Poder de Economia -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400">Consultas Realizadas</div>
+          <div class="text-2xl font-extrabold text-white mt-1">{{ savingsSummary?.totalConsultations ?? 0 }}</div>
+          <div class="text-[11px] text-slate-400 mt-1">
+            {{ savingsSummary?.consultationsWithFinancialImpact ?? 0 }} com economia • {{ savingsSummary?.preventiveConsultations ?? 0 }} preventivas
+          </div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4">
+          <div class="text-xs text-slate-400">Volume de Compras Analisado</div>
+          <div class="text-2xl font-extrabold text-cyan-300 mt-1">{{ formatBrl(savingsSummary?.totalGrossVolumeAnalyzedBrl ?? 0) }}</div>
+          <div class="text-[11px] text-slate-400 mt-1">Cotações com valor bruto identificado</div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4 border border-amber-500/30">
+          <div class="text-xs text-amber-200">Poder de Economia Mapeado</div>
+          <div class="text-2xl font-extrabold text-amber-300 mt-1">{{ formatBrl(savingsSummary?.totalEstimatedSavingsBrl ?? 0) }}</div>
+          <div class="text-[11px] text-amber-200/80 mt-1">
+            {{ savingsSummary?.averageSavingsPct ? `Média de ${savingsSummary.averageSavingsPct}% por compra otimizada` : 'Baseado nos pareceres da Amonet' }}
+          </div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4 border border-emerald-500/30">
+          <div class="text-xs text-emerald-200">Economia Confirmada (Realizada)</div>
+          <div class="text-2xl font-extrabold text-emerald-400 mt-1">{{ formatBrl(savingsSummary?.totalConfirmedSavingsBrl ?? 0) }}</div>
+          <div class="text-[11px] text-emerald-300/80 mt-1">
+            {{ savingsSummary?.confirmedCount ?? 0 }} decisão(ões) marcada(s) como fechada
+          </div>
+        </div>
+      </div>
+
+      <!-- Quebra por Alavanca Tributária -->
+      <div v-if="activeLevers.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div
+          v-for="lever in activeLevers"
+          :key="lever.key"
+          class="bg-slate-900/65 border border-slate-800 rounded-xl p-3 text-xs"
+        >
+          <div class="text-slate-300 font-semibold line-clamp-1" :title="lever.label">{{ lever.label }}</div>
+          <div class="flex items-center justify-between mt-1.5">
+            <span class="text-slate-400">{{ lever.count }} consulta(s)</span>
+            <span class="font-bold text-amber-300">{{ formatBrl(lever.estimatedSavingsBrl) }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Botões de Ação do Resumo Executivo -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            @click="generateSavingsReport(false)"
+            :disabled="generatingReport"
+            class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {{ generatingReport ? '⏳ Consolidando relatório...' : '📊 Gerar Resumo Executivo de Economia' }}
+          </button>
+          <button
+            @click="generateSavingsReport(true)"
+            :disabled="generatingReport"
+            class="px-4 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            📣 Gerar & Enviar Resumo no Grupo
+          </button>
+          <button
+            v-if="(savingsSummary?.missingMetricsCount ?? 0) > 0"
+            @click="runBackfill"
+            :disabled="backfilling"
+            class="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {{ backfilling ? '⏳ Extraindo...' : `🔄 Extrair Métricas de ${savingsSummary.missingMetricsCount} Consulta(s) Antiga(s)` }}
+          </button>
+        </div>
+        <span class="text-[11px] text-slate-400">
+          No WhatsApp: envie <code class="text-amber-300">#economia</code> ou <code class="text-amber-300">#historico</code>
+        </span>
+      </div>
+
+      <div v-if="savingsReportText" class="bg-slate-950/85 border border-emerald-500/30 rounded-xl p-4 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-emerald-300">📊 Resumo Executivo Consolidado ({{ savingsReportBanner }})</span>
+          <button @click="savingsReportText = ''" class="text-xs text-slate-400 hover:text-white cursor-pointer">Fechar ×</button>
+        </div>
+        <div class="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed max-h-80 overflow-y-auto custom-scrollbar">
+          {{ savingsReportText }}
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================== -->
+    <!-- CONSULTA RÁPIDA OPTANTE SIMPLES / REGIME (CNPJ)            -->
+    <!-- ========================================================== -->
     <div class="glass-panel rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 class="font-bold text-white">🔎 Consulta Optante & Regime Tributário do Fornecedor (Base RFB)</h3>
           <p class="text-xs text-slate-400">
-            Verifica automaticamente Simples Nacional, MEI, Histórico Lucro Real/Presumido (ECF), UF, CNAE e Inscrição Estadual — a Amonet também faz essa consulta sozinha sempre que detectar um CNPJ nas propostas!
+            Verifica Simples Nacional, MEI, Histórico Lucro Real/Presumido (ECF), UF, CNAE e IE — consultado automaticamente em qualquer análise com CNPJ
           </p>
         </div>
         <a
@@ -84,27 +205,6 @@
           </div>
         </div>
 
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
-          <div class="bg-slate-900/60 rounded-lg p-2.5">
-            <div class="text-slate-400">Simples Nacional</div>
-            <div class="font-bold mt-0.5" :class="supplierProfile.simplesOptant ? 'text-amber-300' : 'text-emerald-300'">
-              {{ supplierProfile.simplesOptant === true ? `SIM (desde ${supplierProfile.simplesOptionDate || 'N/D'})` : supplierProfile.simplesOptant === false ? 'NÃO OPTANTE' : 'Indeterminado' }}
-            </div>
-          </div>
-          <div class="bg-slate-900/60 rounded-lg p-2.5">
-            <div class="text-slate-400">CNAE Principal</div>
-            <div class="text-slate-200 mt-0.5 truncate" :title="supplierProfile.mainCnaeDescription">
-              {{ supplierProfile.mainCnaeCode }} — {{ supplierProfile.mainCnaeDescription }}
-            </div>
-          </div>
-          <div class="bg-slate-900/60 rounded-lg p-2.5">
-            <div class="text-slate-400">Histórico Regime (ECF/RFB)</div>
-            <div class="text-slate-200 mt-0.5 truncate">
-              {{ supplierProfile.taxRegimeHistory?.length ? supplierProfile.taxRegimeHistory.slice(0, 2).map((h: any) => `${h.year}: ${h.regime}`).join(' | ') : 'Sem ECF público' }}
-            </div>
-          </div>
-        </div>
-
         <div class="space-y-1.5">
           <div
             v-for="(alert, idx) in supplierProfile.strategicAlertsForBrSuper || []"
@@ -117,7 +217,9 @@
       </div>
     </div>
 
-    <!-- Simulador / Laboratório Web -->
+    <!-- ========================================================== -->
+    <!-- LABORATÓRIO WEB DE COTAÇÃO & CUSTO EFETIVO                 -->
+    <!-- ========================================================== -->
     <div class="glass-panel rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <h3 class="font-bold text-white">🧪 Laboratório de Cotação & Custo Efetivo</h3>
@@ -130,8 +232,8 @@
 
       <textarea
         v-model="prompt"
-        rows="4"
-        placeholder="Ex: Preciso comprar 50 ONUs Wi-Fi 6 (NCM 8517.62.59) para comodato/ativo. Fornecedor A (SP, Lucro Real) cota R$ 180,00 cada + frete. Fornecedor B (MG, Simples Nacional) cota R$ 172,00 cada. Qual tem o menor custo efetivo após impostos (DIFAL, PIS/COFINS, ICMS/CIAP) para a AS Informática S.A.?"
+        rows="3"
+        placeholder="Ex: Preciso comprar 50 ONUs Wi-Fi 6 (NCM 8517.62.59) para comodato/ativo. Fornecedor A (SP, Lucro Real) cota R$ 180,00 cada. Fornecedor B (MG, Simples Nacional) cota R$ 172,00 cada. Qual gera o menor custo efetivo após impostos?"
         class="w-full glass-input rounded-xl p-3.5 text-sm text-white placeholder-slate-500"
       ></textarea>
 
@@ -161,49 +263,87 @@
       </p>
     </div>
 
-    <!-- Lista + Visualizador -->
+    <!-- ========================================================== -->
+    <!-- HISTÓRICO COMPLETO DAS CONSULTAS REALIZADAS                -->
+    <!-- ========================================================== -->
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      <div class="lg:col-span-4 glass-panel rounded-2xl p-4 space-y-3 max-h-[680px] overflow-y-auto custom-scrollbar">
+      <div class="lg:col-span-5 glass-panel rounded-2xl p-4 space-y-3 max-h-[760px] flex flex-col">
         <div class="flex items-center justify-between">
-          <h3 class="font-bold text-sm text-white">Histórico ({{ analyses.length }})</h3>
+          <h3 class="font-bold text-sm text-white">📜 Histórico de Consultas ({{ filteredAnalyses.length }})</h3>
           <button @click="loadData" class="text-xs text-amber-400 hover:underline cursor-pointer">Atualizar</button>
         </div>
 
-        <div v-if="analyses.length === 0" class="text-xs text-slate-500 py-8 text-center">
-          Nenhuma análise registrada ainda.
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <input
+            v-model="historySearch"
+            placeholder="Buscar assunto, solicitante..."
+            class="sm:col-span-3 glass-input rounded-xl px-3 py-1.5 text-xs text-white"
+          />
+          <select v-model="channelFilter" class="glass-input rounded-lg px-2 py-1.5 text-[11px] text-white">
+            <option value="all">Todos canais</option>
+            <option value="whatsapp_group">WhatsApp</option>
+            <option value="web_panel">Painel Web</option>
+          </select>
+          <select v-model="statusFilter" class="sm:col-span-2 glass-input rounded-lg px-2 py-1.5 text-[11px] text-white">
+            <option value="all">Todos status de decisão</option>
+            <option value="economia_confirmada">✅ Economia Confirmada</option>
+            <option value="pendente">🟡 Pendente</option>
+            <option value="nao_fechado">⛔ Não Fechado</option>
+          </select>
         </div>
 
-        <button
-          v-for="item in analyses"
-          :key="item.id"
-          @click="selectedAnalysis = item"
-          class="w-full text-left rounded-xl p-3 border transition cursor-pointer"
-          :class="
-            selectedAnalysis?.id === item.id
-              ? 'bg-amber-500/15 border-amber-500/40'
-              : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
-          "
-        >
-          <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400">
-            <span>{{ item.channel === 'whatsapp_group' ? '💬 WhatsApp' : '🌐 Painel Web' }}</span>
-            <span>{{ new Date(item.timestamp).toLocaleDateString('pt-BR') }}</span>
+        <div class="flex-1 overflow-y-auto custom-scrollbar space-y-2 pr-1">
+          <div v-if="filteredAnalyses.length === 0" class="text-xs text-slate-500 py-8 text-center">
+            Nenhuma consulta encontrada com os filtros atuais.
           </div>
-          <div class="text-xs font-semibold text-white mt-1 line-clamp-2">{{ item.requestSummary }}</div>
-          <div class="text-[11px] text-slate-400 mt-1 flex items-center justify-between">
-            <span class="truncate">{{ item.senderName }}</span>
-            <span v-if="item.usedGoogleSearch" class="text-cyan-300">🌐 Web</span>
-          </div>
-        </button>
+
+          <button
+            v-for="item in filteredAnalyses"
+            :key="item.id"
+            @click="selectAnalysis(item)"
+            class="w-full text-left rounded-xl p-3 border transition cursor-pointer space-y-1.5"
+            :class="
+              selectedAnalysis?.id === item.id
+                ? 'bg-amber-500/15 border-amber-500/40'
+                : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+            "
+          >
+            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+              <span>{{ item.channel === 'whatsapp_group' ? '💬 WhatsApp' : '🌐 Painel Web' }} • {{ item.senderName }}</span>
+              <span>{{ new Date(item.timestamp).toLocaleDateString('pt-BR') }}</span>
+            </div>
+            <div class="text-xs font-bold text-white line-clamp-2">
+              {{ item.financialMetrics?.itemOrSubject || item.requestSummary }}
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+              <span
+                v-if="(item.financialMetrics?.estimatedSavingsBrl || 0) > 0"
+                class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+              >
+                💰 {{ formatBrl(item.financialMetrics.estimatedSavingsBrl) }}
+                <template v-if="item.financialMetrics.estimatedSavingsPct"> ({{ item.financialMetrics.estimatedSavingsPct }}%)</template>
+              </span>
+              <span v-else class="text-[11px] text-slate-500">📘 Orientação / Análise</span>
+
+              <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border" :class="decisionBadgeClass(item.decisionStatus)">
+                {{ decisionLabel(item.decisionStatus) }}
+              </span>
+            </div>
+          </button>
+        </div>
       </div>
 
-      <div class="lg:col-span-8 glass-panel rounded-2xl p-5 space-y-4 min-h-[420px]">
+      <!-- Detalhe da Consulta Selecionada -->
+      <div class="lg:col-span-7 glass-panel rounded-2xl p-5 space-y-4 min-h-[480px]">
         <template v-if="selectedAnalysis">
           <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
             <div>
               <div class="text-xs text-amber-300 font-semibold">
                 {{ selectedAnalysis.senderName }} • {{ new Date(selectedAnalysis.timestamp).toLocaleString('pt-BR') }}
               </div>
-              <h4 class="text-base font-bold text-white mt-0.5">{{ selectedAnalysis.requestSummary }}</h4>
+              <h4 class="text-base font-bold text-white mt-0.5">
+                {{ selectedAnalysis.financialMetrics?.itemOrSubject || selectedAnalysis.requestSummary }}
+              </h4>
             </div>
             <div class="flex items-center gap-2 text-[11px]">
               <span class="px-2 py-1 rounded-lg bg-slate-800 text-slate-300 font-mono">{{ selectedAnalysis.modelUsed }}</span>
@@ -211,14 +351,67 @@
             </div>
           </div>
 
-          <div v-if="selectedAnalysis.attachments?.length" class="flex flex-wrap gap-2">
-            <span
-              v-for="att in selectedAnalysis.attachments"
-              :key="att.name"
-              class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700"
-            >
-              📎 {{ att.name }} ({{ (att.sizeBytes / 1024).toFixed(1) }} KB)
-            </span>
+          <!-- Resumo Financeiro + Registro de Decisão (Confirmar Economia) -->
+          <div class="glass-card rounded-xl p-4 space-y-3 border border-emerald-500/25">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div class="bg-slate-900/70 rounded-lg p-2.5">
+                <div class="text-slate-400">Valor Bruto Analisado</div>
+                <div class="font-bold text-cyan-300 mt-0.5">
+                  {{ selectedAnalysis.financialMetrics?.grossQuoteValueBrl ? formatBrl(selectedAnalysis.financialMetrics.grossQuoteValueBrl) : 'N/D' }}
+                </div>
+              </div>
+              <div class="bg-slate-900/70 rounded-lg p-2.5">
+                <div class="text-slate-400">Poder de Economia Mapeado</div>
+                <div class="font-bold text-amber-300 mt-0.5">
+                  {{ formatBrl(selectedAnalysis.financialMetrics?.estimatedSavingsBrl || 0) }}
+                  <span v-if="selectedAnalysis.financialMetrics?.estimatedSavingsPct" class="text-[11px]">
+                    ({{ selectedAnalysis.financialMetrics.estimatedSavingsPct }}%)
+                  </span>
+                </div>
+              </div>
+              <div class="bg-slate-900/70 rounded-lg p-2.5">
+                <div class="text-slate-400">Economia Confirmada</div>
+                <div class="font-bold text-emerald-400 mt-0.5">
+                  {{ selectedAnalysis.decisionStatus === 'economia_confirmada' ? formatBrl(selectedAnalysis.confirmedSavingsBrl ?? selectedAnalysis.financialMetrics?.estimatedSavingsBrl ?? 0) : 'Aguardando confirmação' }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="selectedAnalysis.financialMetrics?.savingsRationale" class="text-xs text-slate-300">
+              <strong class="text-amber-300">Origem da economia:</strong> {{ selectedAnalysis.financialMetrics.savingsRationale }}
+            </div>
+
+            <!-- Controles de Decisão da Compra -->
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 text-xs">
+              <span class="text-slate-400">Decisão:</span>
+              <input
+                v-model.number="decisionConfirmedInput"
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="Economia real R$"
+                class="w-36 glass-input rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+              />
+              <button
+                @click="saveDecision('economia_confirmada')"
+                class="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer"
+              >
+                ✅ Confirmar Economia
+              </button>
+              <button
+                @click="saveDecision('pendente')"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 cursor-pointer"
+              >
+                🟡 Pendente
+              </button>
+              <button
+                @click="saveDecision('nao_fechado')"
+                class="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 cursor-pointer"
+              >
+                ⛔ Não Fechado
+              </button>
+              <span v-if="decisionSaveMsg" class="text-emerald-400 font-semibold">{{ decisionSaveMsg }}</span>
+            </div>
           </div>
 
           <div v-if="selectedAnalysis.consultedSuppliers?.length" class="flex flex-wrap gap-2">
@@ -231,7 +424,17 @@
             </span>
           </div>
 
-          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 whitespace-pre-wrap leading-relaxed max-h-[520px] overflow-y-auto custom-scrollbar">
+          <div v-if="selectedAnalysis.attachments?.length" class="flex flex-wrap gap-2">
+            <span
+              v-for="att in selectedAnalysis.attachments"
+              :key="att.name"
+              class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 text-slate-300 border border-slate-700"
+            >
+              📎 {{ att.name }} ({{ (att.sizeBytes / 1024).toFixed(1) }} KB)
+            </span>
+          </div>
+
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 whitespace-pre-wrap leading-relaxed max-h-[440px] overflow-y-auto custom-scrollbar">
             {{ selectedAnalysis.responseText }}
           </div>
 
@@ -251,7 +454,7 @@
           </div>
         </template>
         <div v-else class="h-full flex items-center justify-center text-sm text-slate-500 py-16">
-          Selecione uma análise ao lado ou execute uma simulação acima para visualizar o parecer completo.
+          Selecione uma consulta ao lado ou execute uma simulação acima para visualizar o parecer completo.
         </div>
       </div>
     </div>
@@ -259,7 +462,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { apiFetch } from '../services/api';
 
 const companies = ref<any[]>([]);
@@ -270,10 +473,164 @@ const prompt = ref('');
 const selectedFiles = ref<Array<{ name: string; mimeType: string; base64: string }>>([]);
 const analyzing = ref(false);
 const errorMsg = ref('');
+
+// Consulta Optante CNPJ
 const cnpjInput = ref('');
 const lookingUpSupplier = ref(false);
 const supplierError = ref('');
 const supplierProfile = ref<any>(null);
+
+// Poder de Economia & Histórico
+const periodOptions: Array<{ label: string; value: number | 'all' }> = [
+  { label: '7d', value: 7 },
+  { label: '30d', value: 30 },
+  { label: '90d', value: 90 },
+  { label: 'Tudo', value: 'all' },
+];
+const selectedPeriod = ref<number | 'all'>(30);
+const savingsSummary = ref<any>(null);
+const generatingReport = ref(false);
+const backfilling = ref(false);
+const savingsReportText = ref('');
+const savingsReportBanner = ref('');
+
+const historySearch = ref('');
+const channelFilter = ref('all');
+const statusFilter = ref('all');
+const decisionConfirmedInput = ref<number | null>(null);
+const decisionSaveMsg = ref('');
+
+function formatBrl(val: number) {
+  return `R$ ${Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function decisionLabel(status?: string) {
+  if (status === 'economia_confirmada') return '✅ Confirmada';
+  if (status === 'nao_fechado') return '⛔ Não fechado';
+  return '🟡 Pendente';
+}
+
+function decisionBadgeClass(status?: string) {
+  if (status === 'economia_confirmada') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+  if (status === 'nao_fechado') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  return 'bg-slate-800 text-slate-400 border-slate-700';
+}
+
+const activeLevers = computed(() => {
+  const byType = savingsSummary.value?.bySavingsType || {};
+  return Object.entries(byType)
+    .map(([key, val]: [string, any]) => ({ key, ...val }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.estimatedSavingsBrl - a.estimatedSavingsBrl);
+});
+
+const filteredAnalyses = computed(() => {
+  return analyses.value.filter((item) => {
+    if (channelFilter.value !== 'all' && item.channel !== channelFilter.value) return false;
+    const st = item.decisionStatus || 'pendente';
+    if (statusFilter.value !== 'all' && st !== statusFilter.value) return false;
+    if (historySearch.value.trim()) {
+      const q = historySearch.value.toLowerCase();
+      const hay = `${item.requestSummary} ${item.senderName} ${item.financialMetrics?.itemOrSubject || ''} ${item.financialMetrics?.savingsRationale || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+});
+
+function selectAnalysis(item: any) {
+  selectedAnalysis.value = item;
+  decisionConfirmedInput.value =
+    item?.confirmedSavingsBrl ?? item?.financialMetrics?.estimatedSavingsBrl ?? 0;
+  decisionSaveMsg.value = '';
+}
+
+async function loadSavingsSummary() {
+  const res = await apiFetch(`/api/tax/savings-summary?days=${selectedPeriod.value}`);
+  savingsSummary.value = res.summary;
+}
+
+async function selectPeriod(val: number | 'all') {
+  selectedPeriod.value = val;
+  await loadSavingsSummary();
+}
+
+async function loadData() {
+  const [compRes, anaRes, savRes] = await Promise.all([
+    apiFetch('/api/companies'),
+    apiFetch('/api/tax/analyses?limit=200'),
+    apiFetch(`/api/tax/savings-summary?days=${selectedPeriod.value}`),
+  ]);
+  companies.value = compRes.companies || [];
+  if (!selectedCompanyId.value && companies.value.length > 0) {
+    selectedCompanyId.value = (companies.value.find((c) => c.isDefault) || companies.value[0]).id;
+  }
+  analyses.value = anaRes.analyses || [];
+  savingsSummary.value = savRes.summary;
+
+  if (selectedAnalysis.value) {
+    const refreshed = analyses.value.find((a) => a.id === selectedAnalysis.value.id);
+    if (refreshed) selectAnalysis(refreshed);
+  } else if (analyses.value.length > 0) {
+    selectAnalysis(analyses.value[0]);
+  }
+}
+
+async function generateSavingsReport(notifyGroup: boolean) {
+  generatingReport.value = true;
+  try {
+    const res = await apiFetch('/api/tax/savings-report', {
+      method: 'POST',
+      body: JSON.stringify({
+        days: selectedPeriod.value,
+        notifyGroup,
+      }),
+    });
+    savingsSummary.value = res.summary;
+    savingsReportText.value = res.reportMarkdown;
+    savingsReportBanner.value = res.sentToGroup
+      ? 'Publicado no grupo WhatsApp!'
+      : selectedPeriod.value === 'all'
+      ? 'Todo o Histórico'
+      : `Últimos ${selectedPeriod.value} dias`;
+    await loadData();
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Erro ao gerar resumo de economia.';
+  } finally {
+    generatingReport.value = false;
+  }
+}
+
+async function runBackfill() {
+  backfilling.value = true;
+  try {
+    const res = await apiFetch('/api/tax/analyses/backfill-metrics', { method: 'POST' });
+    await loadData();
+    savingsReportBanner.value = `${res.updated} consulta(s) atualizada(s)`;
+  } finally {
+    backfilling.value = false;
+  }
+}
+
+async function saveDecision(status: 'pendente' | 'economia_confirmada' | 'nao_fechado') {
+  if (!selectedAnalysis.value) return;
+  const res = await apiFetch(`/api/tax/analyses/${selectedAnalysis.value.id}/decision`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      decisionStatus: status,
+      confirmedSavingsBrl:
+        status === 'economia_confirmada' ? Number(decisionConfirmedInput.value || 0) : status === 'nao_fechado' ? 0 : null,
+    }),
+  });
+  if (res.analysis) {
+    const idx = analyses.value.findIndex((a) => a.id === res.analysis.id);
+    if (idx >= 0) analyses.value[idx] = res.analysis;
+    selectAnalysis(res.analysis);
+  }
+  await loadSavingsSummary();
+  decisionSaveMsg.value = 'Salvo!';
+  setTimeout(() => (decisionSaveMsg.value = ''), 2500);
+}
 
 async function lookupSupplier(forceRefresh = false) {
   const digits = cnpjInput.value.replace(/\D/g, '');
@@ -298,21 +655,6 @@ function insertSupplierIntoPrompt() {
   const s = supplierProfile.value;
   const snippet = `Avaliar compra com o fornecedor ${s.legalName} (CNPJ ${s.cnpjFormatted}, UF ${s.uf}, Regime identificado: ${s.inferredCurrentRegime}). Vale manter e negociar adequação ou trocar de fornecedor? Dados da cotação: `;
   prompt.value = prompt.value ? `${prompt.value}\n\n${snippet}` : snippet;
-}
-
-async function loadData() {
-  const [compRes, anaRes] = await Promise.all([
-    apiFetch('/api/companies'),
-    apiFetch('/api/tax/analyses?limit=60'),
-  ]);
-  companies.value = compRes.companies || [];
-  if (!selectedCompanyId.value && companies.value.length > 0) {
-    selectedCompanyId.value = (companies.value.find((c) => c.isDefault) || companies.value[0]).id;
-  }
-  analyses.value = anaRes.analyses || [];
-  if (!selectedAnalysis.value && analyses.value.length > 0) {
-    selectedAnalysis.value = analyses.value[0];
-  }
 }
 
 function handleFileSelect(e: Event) {
@@ -349,7 +691,7 @@ async function runAnalysis() {
     prompt.value = '';
     selectedFiles.value = [];
     await loadData();
-    if (res.analysis) selectedAnalysis.value = res.analysis;
+    if (res.analysis) selectAnalysis(res.analysis);
   } catch (err: any) {
     errorMsg.value = err?.message || 'Erro ao executar análise tributária.';
   } finally {

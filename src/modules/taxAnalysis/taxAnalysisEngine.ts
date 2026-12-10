@@ -10,7 +10,13 @@ import {
   SupplierTaxProfile,
 } from '../../services/supplierTaxLookup.js';
 import { sseManager } from '../../server/sseManager.js';
-import { taxKnowledgeBase, TaxAnalysisRecord } from './taxKnowledgeBase.js';
+import {
+  taxKnowledgeBase,
+  TaxAnalysisRecord,
+  TaxFinancialMetrics,
+  TaxSavingsSummary,
+  TaxSavingsType,
+} from './taxKnowledgeBase.js';
 
 export interface TaxAnalysisInput {
   userText: string;
@@ -67,6 +73,278 @@ async function preExtractCnpjsFromVisualAttachments(
     console.warn('[TaxEngine] Aviso na pré-extração de CNPJ de PDF/imagem:', err);
     return [];
   }
+}
+
+function parseJsonObjectFromModel(raw: string): any | null {
+  const cleaned = (raw || '').trim();
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : cleaned;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+function toSafeNumber(val: any): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = Number(val);
+  return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : null;
+}
+
+export async function extractFinancialMetricsFromAnalysis(
+  requestSummary: string,
+  responseText: string
+): Promise<TaxFinancialMetrics | null> {
+  try {
+    const systemInstruction = `Você é um extrator rigoroso de indicadores financeiros tributários para a AS Informática S.A. (BrSuper).
+REGRAS ANTI-ALUCINAÇÃO:
+- Extraia APENAS valores em Reais (R$) explicitamente mencionados ou calculados no parecer da Amonet.
+- NUNCA invente ou estime valores que não apareçam no texto.
+- Se a consulta for apenas uma dúvida conceitual ou de legislação sem valores em R$, retorne grossQuoteValueBrl: null, highestEffectiveCostBrl: null, bestEffectiveCostBrl: null, estimatedSavingsBrl: 0 e savingsType: "orientacao_preventiva".
+- Como calcular estimatedSavingsBrl (Poder de Economia Gerado):
+  1) Se houver comparativo entre 2+ fornecedores/cenários: diferença entre o maior custo efetivo líquido (ou opção pior) e o melhor custo efetivo líquido recomendado.
+  2) Se houver apenas 1 orçamento analisado: soma dos créditos tributários aproveitáveis identificados (PIS/COFINS/ICMS/CIAP/CBS) ou economia gerada por evitar DIFAL/ST/negociar desconto sugerido no parecer (se explícito em R$).
+  3) Se o parecer mostrar apenas alíquota/desconto % sem valor em R$, mantenha estimatedSavingsBrl: 0 e preencha estimatedSavingsPct se explícito.`;
+
+    const prompt = `SOLICITAÇÃO:
+${requestSummary}
+
+PARECER GERADO PELA AMONET:
+${responseText.slice(0, 9000)}
+
+Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
+{
+  "category": "compra_produto | contratacao_servico | comparativo_fornecedores | ativo_imobilizado | duvida_legislacao | outros",
+  "itemOrSubject": "Título curto do produto/serviço ou tema analisado (máx 70 caracteres)",
+  "grossQuoteValueBrl": 0 ou null,
+  "highestEffectiveCostBrl": 0 ou null,
+  "bestEffectiveCostBrl": 0 ou null,
+  "estimatedSavingsBrl": 0,
+  "estimatedSavingsPct": 0 ou null,
+  "savingsType": "comparativo_fornecedor | aproveitamento_credito | evitacao_difal_st | adequacao_regime | orientacao_preventiva",
+  "savingsRationale": "Resumo objetivo em 1 frase da origem da economia ou orientação",
+  "recommendedAction": "Recomendação principal em 1 frase curta"
+}`;
+
+    const res = await runGeminiInteraction({
+      moduleId: 'tax-supplier-analysis',
+      model: 'gemini-3.5-flash-lite',
+      systemInstruction,
+      prompt,
+      enableGoogleSearch: false,
+      thinkingLevel: 'low',
+      label: 'Extração Métricas Poder de Economia',
+    });
+
+    const parsed = parseJsonObjectFromModel(res.text);
+    if (!parsed) return null;
+
+    const validCategories = [
+      'compra_produto',
+      'contratacao_servico',
+      'comparativo_fornecedores',
+      'ativo_imobilizado',
+      'duvida_legislacao',
+      'outros',
+    ];
+    const validTypes: TaxSavingsType[] = [
+      'comparativo_fornecedor',
+      'aproveitamento_credito',
+      'evitacao_difal_st',
+      'adequacao_regime',
+      'orientacao_preventiva',
+    ];
+
+    const gross = toSafeNumber(parsed.grossQuoteValueBrl);
+    const highest = toSafeNumber(parsed.highestEffectiveCostBrl);
+    const best = toSafeNumber(parsed.bestEffectiveCostBrl);
+    let estSavings = toSafeNumber(parsed.estimatedSavingsBrl) ?? 0;
+
+    if (estSavings === 0 && highest !== null && best !== null && highest > best) {
+      estSavings = Number((highest - best).toFixed(2));
+    }
+
+    let estPct = toSafeNumber(parsed.estimatedSavingsPct);
+    if (estPct === null && estSavings > 0) {
+      const denom = highest || gross;
+      if (denom && denom > 0) {
+        estPct = Number(((estSavings / denom) * 100).toFixed(2));
+      }
+    }
+
+    return {
+      category: validCategories.includes(parsed.category) ? parsed.category : 'outros',
+      itemOrSubject: String(parsed.itemOrSubject || requestSummary).slice(0, 90).trim(),
+      grossQuoteValueBrl: gross,
+      highestEffectiveCostBrl: highest,
+      bestEffectiveCostBrl: best,
+      estimatedSavingsBrl: estSavings,
+      estimatedSavingsPct: estPct,
+      savingsType: validTypes.includes(parsed.savingsType) ? parsed.savingsType : 'orientacao_preventiva',
+      savingsRationale: String(parsed.savingsRationale || '').trim(),
+      recommendedAction: String(parsed.recommendedAction || '').trim(),
+      extractedAt: new Date().toISOString(),
+    };
+  } catch (err) {
+    console.warn('[TaxEngine] Aviso ao extrair métricas de economia:', err);
+    return null;
+  }
+}
+
+export async function backfillMissingFinancialMetrics(maxItems = 25): Promise<{
+  processed: number;
+  updated: number;
+}> {
+  const all = taxKnowledgeBase.listAnalyses(300);
+  const missing = all.filter((a) => !a.financialMetrics).slice(0, maxItems);
+  let updated = 0;
+
+  for (const rec of missing) {
+    const metrics = await extractFinancialMetricsFromAnalysis(rec.requestSummary, rec.responseText);
+    if (metrics) {
+      taxKnowledgeBase.updateAnalysisMetrics(rec.id, metrics);
+      updated++;
+    }
+  }
+
+  return { processed: missing.length, updated };
+}
+
+function formatBrl(val: number): string {
+  return `R$ ${Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function formatAnalysesHistoryForWhatsApp(limit = 10): string {
+  const list = taxKnowledgeBase.listAnalyses(limit);
+  if (list.length === 0) {
+    return `📜 *Histórico de Consultas Tributárias — ${config.agentName}*\n\nAinda não há consultas registradas.`;
+  }
+
+  const lines: string[] = [
+    `📜 *Histórico das Últimas ${list.length} Consultas Tributárias — ${config.agentName}*`,
+    `_AS Informática S.A. (BrSuper)_`,
+    ``,
+  ];
+
+  list.forEach((rec, idx) => {
+    const dt = new Date(rec.timestamp).toLocaleDateString('pt-BR', { timeZone: config.timezone });
+    const subject = rec.financialMetrics?.itemOrSubject || rec.requestSummary.slice(0, 75);
+    const est = rec.financialMetrics?.estimatedSavingsBrl || 0;
+    const gross = rec.financialMetrics?.grossQuoteValueBrl;
+    const statusBadge =
+      rec.decisionStatus === 'economia_confirmada'
+        ? '✅ Confirmada'
+        : rec.decisionStatus === 'nao_fechado'
+        ? '⛔ Não fechado'
+        : '🟡 Pendente';
+
+    let finLine = '';
+    if (est > 0) {
+      finLine = `\n   💰 *Poder de Economia:* ${formatBrl(est)}${rec.financialMetrics?.estimatedSavingsPct ? ` (${rec.financialMetrics.estimatedSavingsPct}%)` : ''}${gross ? ` sobre ${formatBrl(gross)}` : ''} • ${statusBadge}`;
+    } else if (gross) {
+      finLine = `\n   💵 *Valor analisado:* ${formatBrl(gross)} • ${statusBadge}`;
+    } else {
+      finLine = `\n   📘 _Orientação preventiva / legislativa_`;
+    }
+
+    lines.push(`*${idx + 1}. [${dt}] ${subject}* _(${rec.senderName})_${finLine}`);
+  });
+
+  lines.push(``);
+  lines.push(`💡 _Use \`#economia\` (ou \`#economia 30\`, \`#economia 90\`, \`#economia tudo\`) para o relatório consolidado do poder de economia gerado!_`);
+  return lines.join('\n');
+}
+
+export async function generateExecutiveSavingsReport(periodDays: number | null = 30): Promise<{
+  summary: TaxSavingsSummary;
+  reportMarkdown: string;
+}> {
+  // Retro-extrai até 8 consultas recentes que eventualmente ainda não tinham métricas financeiras
+  const preSummary = taxKnowledgeBase.getSavingsSummary(periodDays);
+  if (preSummary.missingMetricsCount > 0) {
+    await backfillMissingFinancialMetrics(8);
+  }
+
+  const summary = taxKnowledgeBase.getSavingsSummary(periodDays);
+  const periodLabel = periodDays ? `Últimos ${periodDays} dias` : 'Todo o Histórico';
+
+  if (summary.totalConsultations === 0) {
+    return {
+      summary,
+      reportMarkdown:
+        `📊 *Resumo do Poder de Economia Tributária — ${config.agentName}*\n` +
+        `_Período: ${periodLabel} | AS Informática S.A. (BrSuper)_\n\n` +
+        `Nenhuma consulta tributária foi registrada neste período ainda. Envie cotações, PDFs ou XMLs de fornecedores no grupo para começarmos a mensurar a economia gerada!`,
+    };
+  }
+
+  const leversLines = Object.values(summary.bySavingsType)
+    .filter((v) => v.count > 0)
+    .sort((a, b) => b.estimatedSavingsBrl - a.estimatedSavingsBrl)
+    .map(
+      (v) =>
+        `• *${v.label}:* ${v.count} consulta(s) | Potencial: *${formatBrl(v.estimatedSavingsBrl)}*${
+          v.confirmedSavingsBrl > 0 ? ` | Confirmada: *${formatBrl(v.confirmedSavingsBrl)}*` : ''
+        }`
+    );
+
+  const topLines =
+    summary.topSavings.length > 0
+      ? summary.topSavings.slice(0, 5).map((t, i) => {
+          const dt = new Date(t.timestamp).toLocaleDateString('pt-BR', { timeZone: config.timezone });
+          const pct = t.estimatedSavingsPct ? ` (${t.estimatedSavingsPct}%)` : '';
+          return (
+            `${i + 1}. *${t.itemOrSubject}* (${dt})\n` +
+            `   💰 Economia mapeada: *${formatBrl(t.estimatedSavingsBrl)}*${pct}` +
+            (t.savingsRationale ? `\n   📌 _${t.savingsRationale}_` : '')
+          );
+        })
+      : ['_Ainda não houve consultas com valores em R$ suficientes para ranqueamento — nas próximas cotações, informe os valores brutos para mensuração exata._'];
+
+  // Gerar síntese executiva estratégica com Gemini a partir dos números 100% determinísticos
+  let executiveInsight = '';
+  try {
+    const insightRes = await runGeminiInteraction({
+      moduleId: 'tax-supplier-analysis',
+      model: 'gemini-3.5-flash-lite',
+      systemInstruction:
+        'Você é a Amonet, consultora executiva tributária da AS Informática S.A. (BrSuper — Lucro Real, MG). Escreva uma síntese executiva curta (3 a 4 linhas diretas em português, sem repetir a tabela inteira) destacando o principal padrão de economia identificado e 1 recomendação estratégica para a área de compras da BrSuper.',
+      prompt: `Dados reais consolidados (${periodLabel}):
+- Total de consultas: ${summary.totalConsultations} (${summary.consultationsWithFinancialImpact} com economia mensurável, ${summary.preventiveConsultations} preventivas/orientativas)
+- Volume bruto analisado: ${formatBrl(summary.totalGrossVolumeAnalyzedBrl)}
+- Poder de economia potencial mapeado: ${formatBrl(summary.totalEstimatedSavingsBrl)} (média ${summary.averageSavingsPct}%)
+- Economia confirmada/realizada: ${formatBrl(summary.totalConfirmedSavingsBrl)} (${summary.confirmedCount} fechamento(s))
+- Alavancas: ${leversLines.join(' ; ')}
+- Principais casos: ${summary.topSavings.slice(0, 5).map((t) => `${t.itemOrSubject}: ${formatBrl(t.estimatedSavingsBrl)} (${t.savingsRationale})`).join(' | ')}`,
+      enableGoogleSearch: false,
+      thinkingLevel: 'low',
+      label: 'Síntese Executiva Poder de Economia',
+    });
+    if (insightRes.text) {
+      executiveInsight = `\n\n🧠 *Leitura Executiva da ${config.agentName}:*\n${insightRes.text.trim()}`;
+    }
+  } catch {}
+
+  const reportMarkdown =
+    `📊 *Resumo do Poder de Economia Tributária — ${config.agentName}*\n` +
+    `_AS Informática S.A. (BrSuper) • Período: ${periodLabel}_\n\n` +
+    `📈 *Indicadores Consolidados:*\n` +
+    `• *Consultas realizadas:* ${summary.totalConsultations} (${summary.consultationsWithFinancialImpact} com impacto financeiro | ${summary.preventiveConsultations} orientativas/preventivas)\n` +
+    `• *Volume de compras analisado:* *${formatBrl(summary.totalGrossVolumeAnalyzedBrl)}*\n` +
+    `• *Poder de Economia Mapeado:* *${formatBrl(summary.totalEstimatedSavingsBrl)}*${summary.averageSavingsPct > 0 ? ` _(economia média de ${summary.averageSavingsPct}%)_` : ''}\n` +
+    `• *Economia Confirmada (realizada):* *${formatBrl(summary.totalConfirmedSavingsBrl)}* _(${summary.confirmedCount} decisão confirmada no painel)_\n\n` +
+    `⚙️ *Economia por Alavanca Tributária:*\n` +
+    `${leversLines.join('\n')}\n\n` +
+    `🏆 *Principais Oportunidades de Economia Geradas:*\n` +
+    `${topLines.join('\n')}` +
+    executiveInsight +
+    `\n\n_💡 Marque as compras efetivadas como "Confirmada" na aba Análise Tributária do Painel Web para acompanhar a economia realizada vs. potencial._`;
+
+  return { summary, reportMarkdown };
 }
 
 export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<TaxAnalysisOutput> {
@@ -203,6 +481,9 @@ ${internalRulesContext}
     cleanUserText.slice(0, 180) ||
     (attachmentNames ? `Análise de anexo(s): ${attachmentNames}` : 'Análise Tributária');
 
+  // Extrai métricas financeiras estruturadas (Poder de Economia) de forma automática e anti-alucinação
+  const financialMetrics = await extractFinancialMetricsFromAnalysis(summary, formattedWhatsAppMessage);
+
   const record = taxKnowledgeBase.recordAnalysis({
     channel: input.channel,
     senderName: input.senderName,
@@ -217,6 +498,9 @@ ${internalRulesContext}
       simplesOptant: p.simplesOptant,
       inferredCurrentRegime: p.inferredCurrentRegime,
     })),
+    financialMetrics,
+    decisionStatus: 'pendente',
+    confirmedSavingsBrl: null,
     responseText: formattedWhatsAppMessage,
     modelUsed: result.modelUsed,
     usedGoogleSearch: result.usedGoogleSearch,

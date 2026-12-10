@@ -8,7 +8,11 @@ import { chatStore } from '../../whatsapp/chatStore.js';
 import { sendWhatsAppText, sendReaction } from '../../whatsapp/messenger.js';
 import { MultimodalAttachment } from '../../ai/geminiClient.js';
 import { taxKnowledgeBase } from './taxKnowledgeBase.js';
-import { runTaxSupplierAnalysis } from './taxAnalysisEngine.js';
+import {
+  runTaxSupplierAnalysis,
+  generateExecutiveSavingsReport,
+  formatAnalysesHistoryForWhatsApp,
+} from './taxAnalysisEngine.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
 
@@ -105,6 +109,8 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
     `🛠️ *Comandos úteis:*\n` +
     `• *#optante <CNPJ>* (ou *#cnpj <CNPJ>*) — Consulta oficial do regime tributário do fornecedor (Simples Nacional, MEI, Lucro Real/Presumido, UF, IE) e parecer de eficiência\n` +
+    `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
+    `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -333,6 +339,41 @@ async function handleGroupCommand(
     return true;
   }
 
+  if (lower === '#economia' || lower.startsWith('#economia ')) {
+    const arg = lower.replace(/^#economia\s*/i, '').trim();
+    const periodDays =
+      arg === 'tudo' || arg === 'all' || arg === 'geral'
+        ? null
+        : parseInt(arg, 10) > 0
+        ? parseInt(arg, 10)
+        : 30;
+
+    await sendReaction(sock, msg, '📊');
+    try {
+      await sock.sendPresenceUpdate('composing', groupJid);
+      const { reportMarkdown } = await generateExecutiveSavingsReport(periodDays);
+      await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+    } catch (err: any) {
+      await sendReaction(sock, msg, '⚠️');
+      await sendWhatsAppText(groupJid, `⚠️ Erro ao gerar resumo de economia: ${err?.message || err}`, {
+        quoted: msg,
+        sock,
+      });
+    } finally {
+      await sock.sendPresenceUpdate('paused', groupJid).catch(() => {});
+    }
+    return true;
+  }
+
+  if (lower === '#historico' || lower === '#histórico' || lower.startsWith('#historico ') || lower.startsWith('#histórico ')) {
+    const arg = lower.replace(/^#hist[oó]rico\s*/i, '').trim();
+    const limit = Math.min(Math.max(parseInt(arg, 10) || 10, 3), 25);
+    const historyText = formatAnalysesHistoryForWhatsApp(limit);
+    await sendWhatsAppText(groupJid, historyText, { quoted: msg, sock });
+    return true;
+  }
+
   if (lower === '#radar' || lower === '#atualizar') {
     await sendReaction(sock, msg, '📡');
     await sendWhatsAppText(
@@ -386,10 +427,43 @@ export async function processTaxGroupMessage(
     `[TaxGroup] 📩 Nova mensagem de ${senderName} em "${groupName}": "${text.slice(0, 80) || '[Anexo]'}"`
   );
 
-  // Comandos explícitos (#ajuda, #radar, #regra, #regras, #limpar, #status)
+  // Comandos explícitos (#ajuda, #radar, #regra, #regras, #limpar, #status, #optante, #economia, #historico)
   if (text.startsWith('#')) {
     const handled = await handleGroupCommand(sock, msg, groupJid, text, senderName);
     if (handled) return;
+  }
+
+  // Detecção em linguagem natural de pedido de resumo do poder de economia (sem anexo)
+  if (!hasSupportedMedia && text.length > 0 && text.length < 180) {
+    const normLower = text
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    const asksSavings =
+      normLower.includes('poder de economia') ||
+      normLower.includes('resumo de economia') ||
+      normLower.includes('resumo da economia') ||
+      normLower.includes('economia gerada') ||
+      (normLower.includes('quanto') && normLower.includes('economiz'));
+    if (asksSavings) {
+      const daysMatch = normLower.match(/(\d{1,3})\s*dias?/);
+      const isAll = normLower.includes('tudo') || normLower.includes('geral') || normLower.includes('total') || normLower.includes('historico');
+      const periodDays = isAll ? null : daysMatch ? parseInt(daysMatch[1], 10) : 30;
+      await sendReaction(sock, msg, '📊');
+      const { reportMarkdown } = await generateExecutiveSavingsReport(periodDays);
+      await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+      return;
+    }
+
+    const asksHistory =
+      (normLower.includes('historico') && normLower.includes('consult')) ||
+      normLower.includes('ultimas consultas') ||
+      normLower.includes('ultimas analises');
+    if (asksHistory) {
+      await sendWhatsAppText(groupJid, formatAnalysesHistoryForWhatsApp(10), { quoted: msg, sock });
+      return;
+    }
   }
 
   // Modo configurado: responder a TODAS as mensagens e arquivos enviados no grupo (exceto da própria Amonet)

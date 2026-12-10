@@ -38,6 +38,35 @@ export interface TaxInternalRule {
   createdAt: string;
 }
 
+export type TaxSavingsType =
+  | 'comparativo_fornecedor'
+  | 'aproveitamento_credito'
+  | 'evitacao_difal_st'
+  | 'adequacao_regime'
+  | 'orientacao_preventiva';
+
+export type TaxAnalysisDecisionStatus = 'pendente' | 'economia_confirmada' | 'nao_fechado';
+
+export interface TaxFinancialMetrics {
+  category:
+    | 'compra_produto'
+    | 'contratacao_servico'
+    | 'comparativo_fornecedores'
+    | 'ativo_imobilizado'
+    | 'duvida_legislacao'
+    | 'outros';
+  itemOrSubject: string;
+  grossQuoteValueBrl: number | null;
+  highestEffectiveCostBrl: number | null;
+  bestEffectiveCostBrl: number | null;
+  estimatedSavingsBrl: number;
+  estimatedSavingsPct: number | null;
+  savingsType: TaxSavingsType;
+  savingsRationale: string;
+  recommendedAction: string;
+  extractedAt: string;
+}
+
 export interface TaxAnalysisRecord {
   id: string;
   timestamp: string;
@@ -54,12 +83,53 @@ export interface TaxAnalysisRecord {
     simplesOptant: boolean | null;
     inferredCurrentRegime: string;
   }>;
+  financialMetrics?: TaxFinancialMetrics | null;
+  decisionStatus?: TaxAnalysisDecisionStatus;
+  confirmedSavingsBrl?: number | null;
+  decisionNotes?: string;
   responseText: string;
   modelUsed: string;
   usedGoogleSearch: boolean;
   sources: GroundingSource[];
   searchQueries: string[];
   durationMs: number;
+}
+
+export interface TaxSavingsSummary {
+  periodDays: number | null; // null = todo o histórico
+  totalConsultations: number;
+  consultationsWithFinancialImpact: number;
+  preventiveConsultations: number;
+  totalGrossVolumeAnalyzedBrl: number;
+  totalEstimatedSavingsBrl: number;
+  totalConfirmedSavingsBrl: number;
+  confirmedCount: number;
+  averageSavingsPct: number;
+  bySavingsType: Record<
+    TaxSavingsType,
+    { label: string; count: number; estimatedSavingsBrl: number; confirmedSavingsBrl: number }
+  >;
+  byMonth: Array<{
+    month: string;
+    consultations: number;
+    grossVolumeBrl: number;
+    estimatedSavingsBrl: number;
+    confirmedSavingsBrl: number;
+  }>;
+  topSavings: Array<{
+    id: string;
+    timestamp: string;
+    senderName: string;
+    itemOrSubject: string;
+    grossQuoteValueBrl: number | null;
+    estimatedSavingsBrl: number;
+    estimatedSavingsPct: number | null;
+    confirmedSavingsBrl: number | null;
+    decisionStatus: TaxAnalysisDecisionStatus;
+    savingsRationale: string;
+    recommendedAction: string;
+  }>;
+  missingMetricsCount: number;
 }
 
 export interface GroupTurnEntry {
@@ -456,6 +526,191 @@ class TaxKnowledgeBaseManager {
   public getAnalysisById(id: string): TaxAnalysisRecord | undefined {
     this.ensureLoaded();
     return this.analyses.find((a) => a.id === id);
+  }
+
+  public updateAnalysisMetrics(id: string, metrics: TaxFinancialMetrics): TaxAnalysisRecord | null {
+    this.ensureLoaded();
+    const rec = this.analyses.find((a) => a.id === id);
+    if (!rec) return null;
+    rec.financialMetrics = metrics;
+    if (!rec.decisionStatus) rec.decisionStatus = 'pendente';
+    this.saveAnalyses();
+    return rec;
+  }
+
+  public updateAnalysisDecision(
+    id: string,
+    payload: {
+      decisionStatus: TaxAnalysisDecisionStatus;
+      confirmedSavingsBrl?: number | null;
+      decisionNotes?: string;
+    }
+  ): TaxAnalysisRecord | null {
+    this.ensureLoaded();
+    const rec = this.analyses.find((a) => a.id === id);
+    if (!rec) return null;
+    rec.decisionStatus = payload.decisionStatus;
+    if (payload.confirmedSavingsBrl !== undefined) {
+      rec.confirmedSavingsBrl =
+        payload.confirmedSavingsBrl === null ? null : Math.max(0, Number(payload.confirmedSavingsBrl) || 0);
+    } else if (payload.decisionStatus === 'economia_confirmada' && rec.confirmedSavingsBrl == null) {
+      rec.confirmedSavingsBrl = rec.financialMetrics?.estimatedSavingsBrl || 0;
+    } else if (payload.decisionStatus === 'nao_fechado') {
+      rec.confirmedSavingsBrl = 0;
+    }
+    if (payload.decisionNotes !== undefined) {
+      rec.decisionNotes = payload.decisionNotes.trim();
+    }
+    this.saveAnalyses();
+    return rec;
+  }
+
+  public getSavingsSummary(periodDays: number | null = 30): TaxSavingsSummary {
+    this.ensureLoaded();
+    const cutoff = periodDays && periodDays > 0 ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : 0;
+    const filtered = this.analyses.filter((a) => new Date(a.timestamp).getTime() >= cutoff);
+
+    const bySavingsType: TaxSavingsSummary['bySavingsType'] = {
+      comparativo_fornecedor: {
+        label: 'Comparativo / Troca de Fornecedor',
+        count: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      },
+      aproveitamento_credito: {
+        label: 'Aproveitamento de Créditos (PIS/COFINS/ICMS/CIAP/CBS)',
+        count: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      },
+      evitacao_difal_st: {
+        label: 'Evitação / Otimização de DIFAL-MG e ICMS-ST',
+        count: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      },
+      adequacao_regime: {
+        label: 'Adequação de Regime / Desconto Negociado',
+        count: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      },
+      orientacao_preventiva: {
+        label: 'Orientação Preventiva & Compliance Fiscal',
+        count: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      },
+    };
+
+    const monthMap = new Map<
+      string,
+      { month: string; consultations: number; grossVolumeBrl: number; estimatedSavingsBrl: number; confirmedSavingsBrl: number }
+    >();
+
+    let consultationsWithFinancialImpact = 0;
+    let preventiveConsultations = 0;
+    let totalGrossVolumeAnalyzedBrl = 0;
+    let totalEstimatedSavingsBrl = 0;
+    let totalConfirmedSavingsBrl = 0;
+    let confirmedCount = 0;
+    let pctSum = 0;
+    let pctCount = 0;
+    let missingMetricsCount = 0;
+
+    for (const rec of filtered) {
+      const m = rec.financialMetrics;
+      if (!m) missingMetricsCount++;
+
+      const est = Number(m?.estimatedSavingsBrl || 0);
+      const gross = Number(m?.grossQuoteValueBrl || 0);
+      const isConfirmed = rec.decisionStatus === 'economia_confirmada';
+      const confirmedVal = isConfirmed
+        ? Number(rec.confirmedSavingsBrl ?? est ?? 0)
+        : 0;
+
+      if (isConfirmed) {
+        confirmedCount++;
+        totalConfirmedSavingsBrl += confirmedVal;
+      }
+
+      if (gross > 0) totalGrossVolumeAnalyzedBrl += gross;
+      if (est > 0) {
+        consultationsWithFinancialImpact++;
+        totalEstimatedSavingsBrl += est;
+        const pct =
+          m?.estimatedSavingsPct ??
+          (gross > 0 ? Number(((est / gross) * 100).toFixed(2)) : null);
+        if (pct !== null && Number.isFinite(pct) && pct > 0) {
+          pctSum += pct;
+          pctCount++;
+        }
+      } else {
+        preventiveConsultations++;
+      }
+
+      const stKey: TaxSavingsType =
+        m?.savingsType && bySavingsType[m.savingsType] ? m.savingsType : 'orientacao_preventiva';
+      bySavingsType[stKey].count++;
+      bySavingsType[stKey].estimatedSavingsBrl = Number(
+        (bySavingsType[stKey].estimatedSavingsBrl + est).toFixed(2)
+      );
+      bySavingsType[stKey].confirmedSavingsBrl = Number(
+        (bySavingsType[stKey].confirmedSavingsBrl + confirmedVal).toFixed(2)
+      );
+
+      const monthKey = rec.timestamp.slice(0, 7); // YYYY-MM
+      const curM = monthMap.get(monthKey) || {
+        month: monthKey,
+        consultations: 0,
+        grossVolumeBrl: 0,
+        estimatedSavingsBrl: 0,
+        confirmedSavingsBrl: 0,
+      };
+      curM.consultations++;
+      curM.grossVolumeBrl = Number((curM.grossVolumeBrl + gross).toFixed(2));
+      curM.estimatedSavingsBrl = Number((curM.estimatedSavingsBrl + est).toFixed(2));
+      curM.confirmedSavingsBrl = Number((curM.confirmedSavingsBrl + confirmedVal).toFixed(2));
+      monthMap.set(monthKey, curM);
+    }
+
+    const topSavings = filtered
+      .filter((r) => (r.financialMetrics?.estimatedSavingsBrl || 0) > 0 || (r.confirmedSavingsBrl || 0) > 0)
+      .sort(
+        (a, b) =>
+          Math.max(b.financialMetrics?.estimatedSavingsBrl || 0, b.confirmedSavingsBrl || 0) -
+          Math.max(a.financialMetrics?.estimatedSavingsBrl || 0, a.confirmedSavingsBrl || 0)
+      )
+      .slice(0, 8)
+      .map((r) => ({
+        id: r.id,
+        timestamp: r.timestamp,
+        senderName: r.senderName,
+        itemOrSubject: r.financialMetrics?.itemOrSubject || r.requestSummary,
+        grossQuoteValueBrl: r.financialMetrics?.grossQuoteValueBrl ?? null,
+        estimatedSavingsBrl: Number((r.financialMetrics?.estimatedSavingsBrl || 0).toFixed(2)),
+        estimatedSavingsPct: r.financialMetrics?.estimatedSavingsPct ?? null,
+        confirmedSavingsBrl: r.confirmedSavingsBrl ?? null,
+        decisionStatus: r.decisionStatus || 'pendente',
+        savingsRationale: r.financialMetrics?.savingsRationale || '',
+        recommendedAction: r.financialMetrics?.recommendedAction || '',
+      }));
+
+    return {
+      periodDays,
+      totalConsultations: filtered.length,
+      consultationsWithFinancialImpact,
+      preventiveConsultations,
+      totalGrossVolumeAnalyzedBrl: Number(totalGrossVolumeAnalyzedBrl.toFixed(2)),
+      totalEstimatedSavingsBrl: Number(totalEstimatedSavingsBrl.toFixed(2)),
+      totalConfirmedSavingsBrl: Number(totalConfirmedSavingsBrl.toFixed(2)),
+      confirmedCount,
+      averageSavingsPct: pctCount > 0 ? Number((pctSum / pctCount).toFixed(2)) : 0,
+      bySavingsType,
+      byMonth: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
+      topSavings,
+      missingMetricsCount,
+    };
   }
 
   // ---- MEMÓRIA DE CONVERSA DO GRUPO ----

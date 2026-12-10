@@ -18,7 +18,11 @@ import {
 import { chatStore } from '../whatsapp/chatStore.js';
 import { getActiveSocket, sendWhatsAppText } from '../whatsapp/messenger.js';
 import { taxKnowledgeBase } from '../modules/taxAnalysis/taxKnowledgeBase.js';
-import { runTaxSupplierAnalysis } from '../modules/taxAnalysis/taxAnalysisEngine.js';
+import {
+  runTaxSupplierAnalysis,
+  generateExecutiveSavingsReport,
+  backfillMissingFinancialMetrics,
+} from '../modules/taxAnalysis/taxAnalysisEngine.js';
 import {
   getTaxRadarConfig,
   updateTaxRadarConfig,
@@ -412,6 +416,72 @@ ${
   app.post('/api/tax/memory/clear', (_req, res) => {
     taxKnowledgeBase.clearGroupMemory();
     res.json({ success: true, message: 'Memória de sessão do grupo limpa com sucesso.' });
+  });
+
+  // ---- HISTÓRICO & PODER DE ECONOMIA TRIBUTÁRIA ----
+  app.get('/api/tax/savings-summary', (req, res) => {
+    const rawDays = String(req.query.days ?? '30').trim().toLowerCase();
+    const periodDays =
+      rawDays === 'all' || rawDays === 'tudo' || rawDays === '0'
+        ? null
+        : parseInt(rawDays, 10) || 30;
+    res.json({ summary: taxKnowledgeBase.getSavingsSummary(periodDays) });
+  });
+
+  app.post('/api/tax/savings-report', async (req, res) => {
+    try {
+      const rawDays = req.body?.days;
+      const periodDays =
+        rawDays === null || rawDays === 'all' || rawDays === 0
+          ? null
+          : parseInt(String(rawDays || '30'), 10) || 30;
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+
+      const { summary, reportMarkdown } = await generateExecutiveSavingsReport(periodDays);
+      let sentToGroup = false;
+
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+        if (groupJid) {
+          sentToGroup = await sendWhatsAppText(groupJid, reportMarkdown);
+        }
+      }
+
+      res.json({ success: true, summary, reportMarkdown, sentToGroup });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/tax/analyses/backfill-metrics', async (_req, res) => {
+    try {
+      const result = await backfillMissingFinancialMetrics(30);
+      res.json({
+        success: true,
+        ...result,
+        summary: taxKnowledgeBase.getSavingsSummary(null),
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.patch('/api/tax/analyses/:id/decision', (req, res) => {
+    const { decisionStatus, confirmedSavingsBrl, decisionNotes } = req.body || {};
+    if (!['pendente', 'economia_confirmada', 'nao_fechado'].includes(decisionStatus)) {
+      return res.status(400).json({ error: 'Status inválido. Use pendente, economia_confirmada ou nao_fechado.' });
+    }
+    const updated = taxKnowledgeBase.updateAnalysisDecision(req.params.id, {
+      decisionStatus,
+      confirmedSavingsBrl,
+      decisionNotes,
+    });
+    if (!updated) return res.status(404).json({ error: 'Consulta não encontrada.' });
+    res.json({
+      success: true,
+      analysis: updated,
+      summary: taxKnowledgeBase.getSavingsSummary(30),
+    });
   });
 
   // ---- CONSULTA OPTANTE SIMPLES / REGIME TRIBUTÁRIO (CNPJ) ----
