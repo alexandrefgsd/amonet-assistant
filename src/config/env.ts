@@ -34,4 +34,9 @@ export const config = {
   taxRadarWeeklyDay: parseInt(process.env.TAX_RADAR_WEEKLY_DAY || '1', 10), // 1 = Segunda-feira
   taxRadarWeeklyHour: parseInt(process.env.TAX_RADAR_WEEKLY_HOUR || '8', 10),
   taxRadarWeeklyMinute: parseInt(process.env.TAX_RADAR_WEEKLY_MINUTE || '30', 10),
+
+  // Módulo 3: Radar de Licitações Telecom (PNCP — migrado da Cora para Amonet)
+  tenderGroupName: process.env.TENDER_GROUP_NAME || 'Alertas Licitação Provedores',
+  tenderReportHour: parseInt(process.env.TENDER_REPORT_HOUR || '7', 10),
+  tenderReportMinute: parseInt(process.env.TENDER_REPORT_MINUTE || '30', 10),
 };

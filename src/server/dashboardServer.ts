@@ -27,6 +27,20 @@ import {
 } from '../modules/taxAnalysis/taxLegislationRadar.js';
 import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
+import { tenderPromptManager } from '../modules/tenders/tenderPromptManager.js';
+import {
+  getActiveTendersRadar,
+  getLastTenderReport,
+  getLastStateWideReport,
+  searchTendersForCity,
+} from '../modules/tenders/tenderScanner.js';
+import {
+  getTenderSchedulerStatus,
+  updateTenderScheduleConfig,
+  sendTenderReportNow,
+  sendStateWideReportNow,
+  resolveTenderGroupJid,
+} from '../modules/tenders/tenderScheduler.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
 
 function generateQrSvg(qrRaw: string): string {
@@ -209,6 +223,8 @@ ${
       geminiConfigured: Boolean(config.geminiApiKey && config.geminiApiKey !== 'SUA_CHAVE_GEMINI_AQUI'),
       taxGroupName: config.taxGroupName,
       resolvedTaxGroupJid: moduleManager.getResolvedGroupJid('tax-supplier-analysis'),
+      tenderGroupName: config.tenderGroupName,
+      resolvedTenderGroupJid: moduleManager.getResolvedGroupJid('tender-radar'),
       whatsapp: {
         ...wa,
         qrSvg,
@@ -508,6 +524,104 @@ ${
       triggerOrigin: `Painel Web (${(req as any).user})`,
     });
     res.json(result);
+  });
+
+  // ==============================================================
+  // MÓDULO 3: RADAR DE LICITAÇÕES TELECOM (PNCP)
+  // ==============================================================
+  app.get('/api/tenders/overview', (_req, res) => {
+    const regionalRadar = getActiveTendersRadar(false);
+    const stateWideRadar = getActiveTendersRadar(true);
+    res.json({
+      groupName: config.tenderGroupName,
+      resolvedGroupJid: moduleManager.getResolvedGroupJid('tender-radar'),
+      enabled: moduleManager.isModuleEnabled('tender-radar'),
+      cities: tenderPromptManager.getCities(),
+      rules: tenderPromptManager.getLearnedRules(),
+      scheduler: getTenderSchedulerStatus(),
+      regionalRadar,
+      stateWideRadar,
+      lastRegionalReport: getLastTenderReport(),
+      lastStateWideReport: getLastStateWideReport(),
+    });
+  });
+
+  app.post('/api/tenders/scan', async (req, res) => {
+    try {
+      const scope = req.body?.scope === 'statewide' ? 'statewide' : 'regional';
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const hoursBack = parseInt(String(req.body?.hoursBack || '72'), 10) || 72;
+      const sock = getActiveSocket();
+
+      const result =
+        scope === 'statewide'
+          ? await sendStateWideReportNow(sock, undefined, hoursBack, notifyGroup)
+          : await sendTenderReportNow(sock, undefined, notifyGroup);
+
+      res.json({ success: true, scope, notifyGroup, result });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/tenders/search-city', async (req, res) => {
+    try {
+      const city = String(req.body?.city || '').trim();
+      const daysBack = parseInt(String(req.body?.daysBack || '30'), 10) || 30;
+      const telecomOnly = req.body?.telecomOnly !== false;
+      if (!city) return res.status(400).json({ error: 'Informe o nome do município de MG.' });
+      const result = await searchTendersForCity(city, { daysBack, telecomOnly });
+      res.json({ success: true, result });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/tenders/cities', (req, res) => {
+    const city = String(req.body?.city || '').trim();
+    if (!city) return res.status(400).json({ error: 'Nome da cidade é obrigatório.' });
+    const out = tenderPromptManager.addCity(city, (req as any).user || 'Painel Web');
+    res.json({ success: true, ...out, cities: tenderPromptManager.getCities() });
+  });
+
+  app.delete('/api/tenders/cities/:name', (req, res) => {
+    const ok = tenderPromptManager.removeCity(decodeURIComponent(req.params.name));
+    res.json({ success: ok, cities: tenderPromptManager.getCities() });
+  });
+
+  app.post('/api/tenders/rules', (req, res) => {
+    const rule = String(req.body?.rule || '').trim();
+    if (!rule) return res.status(400).json({ error: 'Texto da regra é obrigatório.' });
+    const created = tenderPromptManager.addLearnedRule(rule, (req as any).user || 'Painel Web');
+    res.json({ success: true, rule: created, rules: tenderPromptManager.getLearnedRules() });
+  });
+
+  app.delete('/api/tenders/rules/:id', (req, res) => {
+    const ok = tenderPromptManager.removeLearnedRule(parseInt(req.params.id, 10));
+    res.json({ success: ok, rules: tenderPromptManager.getLearnedRules() });
+  });
+
+  app.put('/api/tenders/schedule', (req, res) => {
+    const updated = updateTenderScheduleConfig(req.body || {});
+    res.json({ success: true, config: updated, scheduler: getTenderSchedulerStatus() });
+  });
+
+  app.post('/api/tenders/resolve-group', async (_req, res) => {
+    try {
+      const sock = getActiveSocket();
+      if (!sock) return res.status(400).json({ success: false, error: 'WhatsApp da Amonet não conectado.' });
+      moduleManager.setResolvedGroupJid('tender-radar', null);
+      const jid = await resolveTenderGroupJid(sock);
+      res.json({
+        success: Boolean(jid),
+        groupJid: jid,
+        message: jid
+          ? `Grupo "${config.tenderGroupName}" localizado e vinculado (${jid})!`
+          : `Grupo "${config.tenderGroupName}" não localizado ainda. Confirme que a Amonet está no grupo.`,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   // ==============================================================

@@ -5,6 +5,7 @@ import { config } from '../config/env.js';
 export type AmonetUsageModuleId =
   | 'tax-supplier-analysis'
   | 'tax-legislation-radar'
+  | 'tender-radar'
   | 'system-general';
 
 export interface AiUsageRecord {

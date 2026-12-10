@@ -49,7 +49,8 @@ const amonetStore = useAmonetStore();
 const navItems = [
   { to: '/', icon: '🏛️', label: 'Visão Geral & WhatsApp' },
   { to: '/tax-analysis', icon: '⚖️', label: 'Análise Tributária' },
-  { to: '/tax-radar', icon: '📡', label: 'Radar & Legislação' },
+  { to: '/tax-radar', icon: '📡', label: 'Radar Tributário' },
+  { to: '/tenders', icon: '🚨', label: 'Licitações PNCP' },
   { to: '/companies', icon: '🏢', label: 'Empresas & Regras' },
   { to: '/system', icon: '⚙️', label: 'Sistema, Uso & Logs' },
 ];

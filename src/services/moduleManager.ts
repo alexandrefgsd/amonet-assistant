@@ -4,7 +4,8 @@ import { config } from '../config/env.js';
 
 export type AmonetModuleId =
   | 'tax-supplier-analysis'
-  | 'tax-legislation-radar';
+  | 'tax-legislation-radar'
+  | 'tender-radar';
 
 export interface AmonetModuleDefinition {
   id: AmonetModuleId;
@@ -53,6 +54,19 @@ const MODULE_DEFINITIONS: AmonetModuleDefinition[] = [
     groupName: config.taxGroupName,
     scheduleSummary: 'Diário (seg-sex 08:00) para alertas críticos + Boletim semanal (seg 08:30)',
     routePath: '/tax-radar',
+  },
+  {
+    id: 'tender-radar',
+    name: 'Radar de Licitações Telecom (PNCP)',
+    shortName: 'Licitações PNCP',
+    icon: '🚨',
+    category: 'Comercial & Editais',
+    companyScope: 'Grupo BrSuper / Provedores MG',
+    description:
+      'Monitora o grupo "Alertas Licitação Provedores", executa varredura automática regional e estadual (853 municípios de MG) no PNCP / Compras.gov.br com validação HTTP 200 de editais de telecom e atende consultas sob demanda.',
+    groupName: config.tenderGroupName,
+    scheduleSummary: 'Regional (seg-sex 07:30) + Estadual MG (seg 08:30) + Comandos no grupo',
+    routePath: '/tenders',
   },
 ];
 

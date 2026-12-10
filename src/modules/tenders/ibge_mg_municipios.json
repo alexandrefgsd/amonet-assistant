@@ -1,0 +1,3414 @@
+[
+  {
+    "id": 3100104,
+    "nome": "Abadia dos Dourados"
+  },
+  {
+    "id": 3100203,
+    "nome": "Abaeté"
+  },
+  {
+    "id": 3100302,
+    "nome": "Abre Campo"
+  },
+  {
+    "id": 3100401,
+    "nome": "Acaiaca"
+  },
+  {
+    "id": 3100500,
+    "nome": "Açucena"
+  },
+  {
+    "id": 3100609,
+    "nome": "Água Boa"
+  },
+  {
+    "id": 3100708,
+    "nome": "Água Comprida"
+  },
+  {
+    "id": 3100807,
+    "nome": "Aguanil"
+  },
+  {
+    "id": 3100906,
+    "nome": "Águas Formosas"
+  },
+  {
+    "id": 3101003,
+    "nome": "Águas Vermelhas"
+  },
+  {
+    "id": 3101102,
+    "nome": "Aimorés"
+  },
+  {
+    "id": 3101201,
+    "nome": "Aiuruoca"
+  },
+  {
+    "id": 3101300,
+    "nome": "Alagoa"
+  },
+  {
+    "id": 3101409,
+    "nome": "Albertina"
+  },
+  {
+    "id": 3101508,
+    "nome": "Além Paraíba"
+  },
+  {
+    "id": 3101607,
+    "nome": "Alfenas"
+  },
+  {
+    "id": 3101631,
+    "nome": "Alfredo Vasconcelos"
+  },
+  {
+    "id": 3101706,
+    "nome": "Almenara"
+  },
+  {
+    "id": 3101805,
+    "nome": "Alpercata"
+  },
+  {
+    "id": 3101904,
+    "nome": "Alpinópolis"
+  },
+  {
+    "id": 3102001,
+    "nome": "Alterosa"
+  },
+  {
+    "id": 3102050,
+    "nome": "Alto Caparaó"
+  },
+  {
+    "id": 3102100,
+    "nome": "Alto Rio Doce"
+  },
+  {
+    "id": 3102209,
+    "nome": "Alvarenga"
+  },
+  {
+    "id": 3102308,
+    "nome": "Alvinópolis"
+  },
+  {
+    "id": 3102407,
+    "nome": "Alvorada de Minas"
+  },
+  {
+    "id": 3102506,
+    "nome": "Amparo do Serra"
+  },
+  {
+    "id": 3102605,
+    "nome": "Andradas"
+  },
+  {
+    "id": 3102704,
+    "nome": "Cachoeira de Pajeú"
+  },
+  {
+    "id": 3102803,
+    "nome": "Andrelândia"
+  },
+  {
+    "id": 3102852,
+    "nome": "Angelândia"
+  },
+  {
+    "id": 3102902,
+    "nome": "Antônio Carlos"
+  },
+  {
+    "id": 3103009,
+    "nome": "Antônio Dias"
+  },
+  {
+    "id": 3103108,
+    "nome": "Antônio Prado de Minas"
+  },
+  {
+    "id": 3103207,
+    "nome": "Araçaí"
+  },
+  {
+    "id": 3103306,
+    "nome": "Aracitaba"
+  },
+  {
+    "id": 3103405,
+    "nome": "Araçuaí"
+  },
+  {
+    "id": 3103504,
+    "nome": "Araguari"
+  },
+  {
+    "id": 3103603,
+    "nome": "Arantina"
+  },
+  {
+    "id": 3103702,
+    "nome": "Araponga"
+  },
+  {
+    "id": 3103751,
+    "nome": "Araporã"
+  },
+  {
+    "id": 3103801,
+    "nome": "Arapuá"
+  },
+  {
+    "id": 3103900,
+    "nome": "Araújos"
+  },
+  {
+    "id": 3104007,
+    "nome": "Araxá"
+  },
+  {
+    "id": 3104106,
+    "nome": "Arceburgo"
+  },
+  {
+    "id": 3104205,
+    "nome": "Arcos"
+  },
+  {
+    "id": 3104304,
+    "nome": "Areado"
+  },
+  {
+    "id": 3104403,
+    "nome": "Argirita"
+  },
+  {
+    "id": 3104452,
+    "nome": "Aricanduva"
+  },
+  {
+    "id": 3104502,
+    "nome": "Arinos"
+  },
+  {
+    "id": 3104601,
+    "nome": "Astolfo Dutra"
+  },
+  {
+    "id": 3104700,
+    "nome": "Ataléia"
+  },
+  {
+    "id": 3104809,
+    "nome": "Augusto de Lima"
+  },
+  {
+    "id": 3104908,
+    "nome": "Baependi"
+  },
+  {
+    "id": 3105004,
+    "nome": "Baldim"
+  },
+  {
+    "id": 3105103,
+    "nome": "Bambuí"
+  },
+  {
+    "id": 3105202,
+    "nome": "Bandeira"
+  },
+  {
+    "id": 3105301,
+    "nome": "Bandeira do Sul"
+  },
+  {
+    "id": 3105400,
+    "nome": "Barão de Cocais"
+  },
+  {
+    "id": 3105509,
+    "nome": "Barão do Monte Alto"
+  },
+  {
+    "id": 3105608,
+    "nome": "Barbacena"
+  },
+  {
+    "id": 3105707,
+    "nome": "Barra Longa"
+  },
+  {
+    "id": 3105905,
+    "nome": "Barroso"
+  },
+  {
+    "id": 3106002,
+    "nome": "Bela Vista de Minas"
+  },
+  {
+    "id": 3106101,
+    "nome": "Belmiro Braga"
+  },
+  {
+    "id": 3106200,
+    "nome": "Belo Horizonte"
+  },
+  {
+    "id": 3106309,
+    "nome": "Belo Oriente"
+  },
+  {
+    "id": 3106408,
+    "nome": "Belo Vale"
+  },
+  {
+    "id": 3106507,
+    "nome": "Berilo"
+  },
+  {
+    "id": 3106606,
+    "nome": "Bertópolis"
+  },
+  {
+    "id": 3106655,
+    "nome": "Berizal"
+  },
+  {
+    "id": 3106705,
+    "nome": "Betim"
+  },
+  {
+    "id": 3106804,
+    "nome": "Bias Fortes"
+  },
+  {
+    "id": 3106903,
+    "nome": "Bicas"
+  },
+  {
+    "id": 3107000,
+    "nome": "Biquinhas"
+  },
+  {
+    "id": 3107109,
+    "nome": "Boa Esperança"
+  },
+  {
+    "id": 3107208,
+    "nome": "Bocaina de Minas"
+  },
+  {
+    "id": 3107307,
+    "nome": "Bocaiúva"
+  },
+  {
+    "id": 3107406,
+    "nome": "Bom Despacho"
+  },
+  {
+    "id": 3107505,
+    "nome": "Bom Jardim de Minas"
+  },
+  {
+    "id": 3107604,
+    "nome": "Bom Jesus da Penha"
+  },
+  {
+    "id": 3107703,
+    "nome": "Bom Jesus do Amparo"
+  },
+  {
+    "id": 3107802,
+    "nome": "Bom Jesus do Galho"
+  },
+  {
+    "id": 3107901,
+    "nome": "Bom Repouso"
+  },
+  {
+    "id": 3108008,
+    "nome": "Bom Sucesso"
+  },
+  {
+    "id": 3108107,
+    "nome": "Bonfim"
+  },
+  {
+    "id": 3108206,
+    "nome": "Bonfinópolis de Minas"
+  },
+  {
+    "id": 3108255,
+    "nome": "Bonito de Minas"
+  },
+  {
+    "id": 3108305,
+    "nome": "Borda da Mata"
+  },
+  {
+    "id": 3108404,
+    "nome": "Botelhos"
+  },
+  {
+    "id": 3108503,
+    "nome": "Botumirim"
+  },
+  {
+    "id": 3108552,
+    "nome": "Brasilândia de Minas"
+  },
+  {
+    "id": 3108602,
+    "nome": "Brasília de Minas"
+  },
+  {
+    "id": 3108701,
+    "nome": "Brás Pires"
+  },
+  {
+    "id": 3108800,
+    "nome": "Braúnas"
+  },
+  {
+    "id": 3108909,
+    "nome": "Brazópolis"
+  },
+  {
+    "id": 3109006,
+    "nome": "Brumadinho"
+  },
+  {
+    "id": 3109105,
+    "nome": "Bueno Brandão"
+  },
+  {
+    "id": 3109204,
+    "nome": "Buenópolis"
+  },
+  {
+    "id": 3109253,
+    "nome": "Bugre"
+  },
+  {
+    "id": 3109303,
+    "nome": "Buritis"
+  },
+  {
+    "id": 3109402,
+    "nome": "Buritizeiro"
+  },
+  {
+    "id": 3109451,
+    "nome": "Cabeceira Grande"
+  },
+  {
+    "id": 3109501,
+    "nome": "Cabo Verde"
+  },
+  {
+    "id": 3109600,
+    "nome": "Cachoeira da Prata"
+  },
+  {
+    "id": 3109709,
+    "nome": "Cachoeira de Minas"
+  },
+  {
+    "id": 3109808,
+    "nome": "Cachoeira Dourada"
+  },
+  {
+    "id": 3109907,
+    "nome": "Caetanópolis"
+  },
+  {
+    "id": 3110004,
+    "nome": "Caeté"
+  },
+  {
+    "id": 3110103,
+    "nome": "Caiana"
+  },
+  {
+    "id": 3110202,
+    "nome": "Cajuri"
+  },
+  {
+    "id": 3110301,
+    "nome": "Caldas"
+  },
+  {
+    "id": 3110400,
+    "nome": "Camacho"
+  },
+  {
+    "id": 3110509,
+    "nome": "Camanducaia"
+  },
+  {
+    "id": 3110608,
+    "nome": "Cambuí"
+  },
+  {
+    "id": 3110707,
+    "nome": "Cambuquira"
+  },
+  {
+    "id": 3110806,
+    "nome": "Campanário"
+  },
+  {
+    "id": 3110905,
+    "nome": "Campanha"
+  },
+  {
+    "id": 3111002,
+    "nome": "Campestre"
+  },
+  {
+    "id": 3111101,
+    "nome": "Campina Verde"
+  },
+  {
+    "id": 3111150,
+    "nome": "Campo Azul"
+  },
+  {
+    "id": 3111200,
+    "nome": "Campo Belo"
+  },
+  {
+    "id": 3111309,
+    "nome": "Campo do Meio"
+  },
+  {
+    "id": 3111408,
+    "nome": "Campo Florido"
+  },
+  {
+    "id": 3111507,
+    "nome": "Campos Altos"
+  },
+  {
+    "id": 3111606,
+    "nome": "Campos Gerais"
+  },
+  {
+    "id": 3111705,
+    "nome": "Canaã"
+  },
+  {
+    "id": 3111804,
+    "nome": "Canápolis"
+  },
+  {
+    "id": 3111903,
+    "nome": "Cana Verde"
+  },
+  {
+    "id": 3112000,
+    "nome": "Candeias"
+  },
+  {
+    "id": 3112059,
+    "nome": "Cantagalo"
+  },
+  {
+    "id": 3112109,
+    "nome": "Caparaó"
+  },
+  {
+    "id": 3112208,
+    "nome": "Capela Nova"
+  },
+  {
+    "id": 3112307,
+    "nome": "Capelinha"
+  },
+  {
+    "id": 3112406,
+    "nome": "Capetinga"
+  },
+  {
+    "id": 3112505,
+    "nome": "Capim Branco"
+  },
+  {
+    "id": 3112604,
+    "nome": "Capinópolis"
+  },
+  {
+    "id": 3112653,
+    "nome": "Capitão Andrade"
+  },
+  {
+    "id": 3112703,
+    "nome": "Capitão Enéas"
+  },
+  {
+    "id": 3112802,
+    "nome": "Capitólio"
+  },
+  {
+    "id": 3112901,
+    "nome": "Caputira"
+  },
+  {
+    "id": 3113008,
+    "nome": "Caraí"
+  },
+  {
+    "id": 3113107,
+    "nome": "Caranaíba"
+  },
+  {
+    "id": 3113206,
+    "nome": "Carandaí"
+  },
+  {
+    "id": 3113305,
+    "nome": "Carangola"
+  },
+  {
+    "id": 3113404,
+    "nome": "Caratinga"
+  },
+  {
+    "id": 3113503,
+    "nome": "Carbonita"
+  },
+  {
+    "id": 3113602,
+    "nome": "Careaçu"
+  },
+  {
+    "id": 3113701,
+    "nome": "Carlos Chagas"
+  },
+  {
+    "id": 3113800,
+    "nome": "Carmésia"
+  },
+  {
+    "id": 3113909,
+    "nome": "Carmo da Cachoeira"
+  },
+  {
+    "id": 3114006,
+    "nome": "Carmo da Mata"
+  },
+  {
+    "id": 3114105,
+    "nome": "Carmo de Minas"
+  },
+  {
+    "id": 3114204,
+    "nome": "Carmo do Cajuru"
+  },
+  {
+    "id": 3114303,
+    "nome": "Carmo do Paranaíba"
+  },
+  {
+    "id": 3114402,
+    "nome": "Carmo do Rio Claro"
+  },
+  {
+    "id": 3114501,
+    "nome": "Carmópolis de Minas"
+  },
+  {
+    "id": 3114550,
+    "nome": "Carneirinho"
+  },
+  {
+    "id": 3114600,
+    "nome": "Carrancas"
+  },
+  {
+    "id": 3114709,
+    "nome": "Carvalhópolis"
+  },
+  {
+    "id": 3114808,
+    "nome": "Carvalhos"
+  },
+  {
+    "id": 3114907,
+    "nome": "Casa Grande"
+  },
+  {
+    "id": 3115003,
+    "nome": "Cascalho Rico"
+  },
+  {
+    "id": 3115102,
+    "nome": "Cássia"
+  },
+  {
+    "id": 3115201,
+    "nome": "Conceição da Barra de Minas"
+  },
+  {
+    "id": 3115300,
+    "nome": "Cataguases"
+  },
+  {
+    "id": 3115359,
+    "nome": "Catas Altas"
+  },
+  {
+    "id": 3115409,
+    "nome": "Catas Altas da Noruega"
+  },
+  {
+    "id": 3115458,
+    "nome": "Catuji"
+  },
+  {
+    "id": 3115474,
+    "nome": "Catuti"
+  },
+  {
+    "id": 3115508,
+    "nome": "Caxambu"
+  },
+  {
+    "id": 3115607,
+    "nome": "Cedro do Abaeté"
+  },
+  {
+    "id": 3115706,
+    "nome": "Central de Minas"
+  },
+  {
+    "id": 3115805,
+    "nome": "Centralina"
+  },
+  {
+    "id": 3115904,
+    "nome": "Chácara"
+  },
+  {
+    "id": 3116001,
+    "nome": "Chalé"
+  },
+  {
+    "id": 3116100,
+    "nome": "Chapada do Norte"
+  },
+  {
+    "id": 3116159,
+    "nome": "Chapada Gaúcha"
+  },
+  {
+    "id": 3116209,
+    "nome": "Chiador"
+  },
+  {
+    "id": 3116308,
+    "nome": "Cipotânea"
+  },
+  {
+    "id": 3116407,
+    "nome": "Claraval"
+  },
+  {
+    "id": 3116506,
+    "nome": "Claro dos Poções"
+  },
+  {
+    "id": 3116605,
+    "nome": "Cláudio"
+  },
+  {
+    "id": 3116704,
+    "nome": "Coimbra"
+  },
+  {
+    "id": 3116803,
+    "nome": "Coluna"
+  },
+  {
+    "id": 3116902,
+    "nome": "Comendador Gomes"
+  },
+  {
+    "id": 3117009,
+    "nome": "Comercinho"
+  },
+  {
+    "id": 3117108,
+    "nome": "Conceição da Aparecida"
+  },
+  {
+    "id": 3117207,
+    "nome": "Conceição das Pedras"
+  },
+  {
+    "id": 3117306,
+    "nome": "Conceição das Alagoas"
+  },
+  {
+    "id": 3117405,
+    "nome": "Conceição de Ipanema"
+  },
+  {
+    "id": 3117504,
+    "nome": "Conceição do Mato Dentro"
+  },
+  {
+    "id": 3117603,
+    "nome": "Conceição do Pará"
+  },
+  {
+    "id": 3117702,
+    "nome": "Conceição do Rio Verde"
+  },
+  {
+    "id": 3117801,
+    "nome": "Conceição dos Ouros"
+  },
+  {
+    "id": 3117836,
+    "nome": "Cônego Marinho"
+  },
+  {
+    "id": 3117876,
+    "nome": "Confins"
+  },
+  {
+    "id": 3117900,
+    "nome": "Congonhal"
+  },
+  {
+    "id": 3118007,
+    "nome": "Congonhas"
+  },
+  {
+    "id": 3118106,
+    "nome": "Congonhas do Norte"
+  },
+  {
+    "id": 3118205,
+    "nome": "Conquista"
+  },
+  {
+    "id": 3118304,
+    "nome": "Conselheiro Lafaiete"
+  },
+  {
+    "id": 3118403,
+    "nome": "Conselheiro Pena"
+  },
+  {
+    "id": 3118502,
+    "nome": "Consolação"
+  },
+  {
+    "id": 3118601,
+    "nome": "Contagem"
+  },
+  {
+    "id": 3118700,
+    "nome": "Coqueiral"
+  },
+  {
+    "id": 3118809,
+    "nome": "Coração de Jesus"
+  },
+  {
+    "id": 3118908,
+    "nome": "Cordisburgo"
+  },
+  {
+    "id": 3119005,
+    "nome": "Cordislândia"
+  },
+  {
+    "id": 3119104,
+    "nome": "Corinto"
+  },
+  {
+    "id": 3119203,
+    "nome": "Coroaci"
+  },
+  {
+    "id": 3119302,
+    "nome": "Coromandel"
+  },
+  {
+    "id": 3119401,
+    "nome": "Coronel Fabriciano"
+  },
+  {
+    "id": 3119500,
+    "nome": "Coronel Murta"
+  },
+  {
+    "id": 3119609,
+    "nome": "Coronel Pacheco"
+  },
+  {
+    "id": 3119708,
+    "nome": "Coronel Xavier Chaves"
+  },
+  {
+    "id": 3119807,
+    "nome": "Córrego Danta"
+  },
+  {
+    "id": 3119906,
+    "nome": "Córrego do Bom Jesus"
+  },
+  {
+    "id": 3119955,
+    "nome": "Córrego Fundo"
+  },
+  {
+    "id": 3120003,
+    "nome": "Córrego Novo"
+  },
+  {
+    "id": 3120102,
+    "nome": "Couto de Magalhães de Minas"
+  },
+  {
+    "id": 3120151,
+    "nome": "Crisólita"
+  },
+  {
+    "id": 3120201,
+    "nome": "Cristais"
+  },
+  {
+    "id": 3120300,
+    "nome": "Cristália"
+  },
+  {
+    "id": 3120409,
+    "nome": "Cristiano Otoni"
+  },
+  {
+    "id": 3120508,
+    "nome": "Cristina"
+  },
+  {
+    "id": 3120607,
+    "nome": "Crucilândia"
+  },
+  {
+    "id": 3120706,
+    "nome": "Cruzeiro da Fortaleza"
+  },
+  {
+    "id": 3120805,
+    "nome": "Cruzília"
+  },
+  {
+    "id": 3120839,
+    "nome": "Cuparaque"
+  },
+  {
+    "id": 3120870,
+    "nome": "Curral de Dentro"
+  },
+  {
+    "id": 3120904,
+    "nome": "Curvelo"
+  },
+  {
+    "id": 3121001,
+    "nome": "Datas"
+  },
+  {
+    "id": 3121100,
+    "nome": "Delfim Moreira"
+  },
+  {
+    "id": 3121209,
+    "nome": "Delfinópolis"
+  },
+  {
+    "id": 3121258,
+    "nome": "Delta"
+  },
+  {
+    "id": 3121308,
+    "nome": "Descoberto"
+  },
+  {
+    "id": 3121407,
+    "nome": "Desterro de Entre Rios"
+  },
+  {
+    "id": 3121506,
+    "nome": "Desterro do Melo"
+  },
+  {
+    "id": 3121605,
+    "nome": "Diamantina"
+  },
+  {
+    "id": 3121704,
+    "nome": "Diogo de Vasconcelos"
+  },
+  {
+    "id": 3121803,
+    "nome": "Dionísio"
+  },
+  {
+    "id": 3121902,
+    "nome": "Divinésia"
+  },
+  {
+    "id": 3122009,
+    "nome": "Divino"
+  },
+  {
+    "id": 3122108,
+    "nome": "Divino das Laranjeiras"
+  },
+  {
+    "id": 3122207,
+    "nome": "Divinolândia de Minas"
+  },
+  {
+    "id": 3122306,
+    "nome": "Divinópolis"
+  },
+  {
+    "id": 3122355,
+    "nome": "Divisa Alegre"
+  },
+  {
+    "id": 3122405,
+    "nome": "Divisa Nova"
+  },
+  {
+    "id": 3122454,
+    "nome": "Divisópolis"
+  },
+  {
+    "id": 3122470,
+    "nome": "Dom Bosco"
+  },
+  {
+    "id": 3122504,
+    "nome": "Dom Cavati"
+  },
+  {
+    "id": 3122603,
+    "nome": "Dom Joaquim"
+  },
+  {
+    "id": 3122702,
+    "nome": "Dom Silvério"
+  },
+  {
+    "id": 3122801,
+    "nome": "Dom Viçoso"
+  },
+  {
+    "id": 3122900,
+    "nome": "Dona Euzébia"
+  },
+  {
+    "id": 3123007,
+    "nome": "Dores de Campos"
+  },
+  {
+    "id": 3123106,
+    "nome": "Dores de Guanhães"
+  },
+  {
+    "id": 3123205,
+    "nome": "Dores do Indaiá"
+  },
+  {
+    "id": 3123304,
+    "nome": "Dores do Turvo"
+  },
+  {
+    "id": 3123403,
+    "nome": "Doresópolis"
+  },
+  {
+    "id": 3123502,
+    "nome": "Douradoquara"
+  },
+  {
+    "id": 3123528,
+    "nome": "Durandé"
+  },
+  {
+    "id": 3123601,
+    "nome": "Elói Mendes"
+  },
+  {
+    "id": 3123700,
+    "nome": "Engenheiro Caldas"
+  },
+  {
+    "id": 3123809,
+    "nome": "Engenheiro Navarro"
+  },
+  {
+    "id": 3123858,
+    "nome": "Entre Folhas"
+  },
+  {
+    "id": 3123908,
+    "nome": "Entre Rios de Minas"
+  },
+  {
+    "id": 3124005,
+    "nome": "Ervália"
+  },
+  {
+    "id": 3124104,
+    "nome": "Esmeraldas"
+  },
+  {
+    "id": 3124203,
+    "nome": "Espera Feliz"
+  },
+  {
+    "id": 3124302,
+    "nome": "Espinosa"
+  },
+  {
+    "id": 3124401,
+    "nome": "Espírito Santo do Dourado"
+  },
+  {
+    "id": 3124500,
+    "nome": "Estiva"
+  },
+  {
+    "id": 3124609,
+    "nome": "Estrela Dalva"
+  },
+  {
+    "id": 3124708,
+    "nome": "Estrela do Indaiá"
+  },
+  {
+    "id": 3124807,
+    "nome": "Estrela do Sul"
+  },
+  {
+    "id": 3124906,
+    "nome": "Eugenópolis"
+  },
+  {
+    "id": 3125002,
+    "nome": "Ewbank da Câmara"
+  },
+  {
+    "id": 3125101,
+    "nome": "Extrema"
+  },
+  {
+    "id": 3125200,
+    "nome": "Fama"
+  },
+  {
+    "id": 3125309,
+    "nome": "Faria Lemos"
+  },
+  {
+    "id": 3125408,
+    "nome": "Felício dos Santos"
+  },
+  {
+    "id": 3125507,
+    "nome": "São Gonçalo do Rio Preto"
+  },
+  {
+    "id": 3125606,
+    "nome": "Felisburgo"
+  },
+  {
+    "id": 3125705,
+    "nome": "Felixlândia"
+  },
+  {
+    "id": 3125804,
+    "nome": "Fernandes Tourinho"
+  },
+  {
+    "id": 3125903,
+    "nome": "Ferros"
+  },
+  {
+    "id": 3125952,
+    "nome": "Fervedouro"
+  },
+  {
+    "id": 3126000,
+    "nome": "Florestal"
+  },
+  {
+    "id": 3126109,
+    "nome": "Formiga"
+  },
+  {
+    "id": 3126208,
+    "nome": "Formoso"
+  },
+  {
+    "id": 3126307,
+    "nome": "Fortaleza de Minas"
+  },
+  {
+    "id": 3126406,
+    "nome": "Fortuna de Minas"
+  },
+  {
+    "id": 3126505,
+    "nome": "Francisco Badaró"
+  },
+  {
+    "id": 3126604,
+    "nome": "Francisco Dumont"
+  },
+  {
+    "id": 3126703,
+    "nome": "Francisco Sá"
+  },
+  {
+    "id": 3126752,
+    "nome": "Franciscópolis"
+  },
+  {
+    "id": 3126802,
+    "nome": "Frei Gaspar"
+  },
+  {
+    "id": 3126901,
+    "nome": "Frei Inocêncio"
+  },
+  {
+    "id": 3126950,
+    "nome": "Frei Lagonegro"
+  },
+  {
+    "id": 3127008,
+    "nome": "Fronteira"
+  },
+  {
+    "id": 3127057,
+    "nome": "Fronteira dos Vales"
+  },
+  {
+    "id": 3127073,
+    "nome": "Fruta de Leite"
+  },
+  {
+    "id": 3127107,
+    "nome": "Frutal"
+  },
+  {
+    "id": 3127206,
+    "nome": "Funilândia"
+  },
+  {
+    "id": 3127305,
+    "nome": "Galiléia"
+  },
+  {
+    "id": 3127339,
+    "nome": "Gameleiras"
+  },
+  {
+    "id": 3127354,
+    "nome": "Glaucilândia"
+  },
+  {
+    "id": 3127370,
+    "nome": "Goiabeira"
+  },
+  {
+    "id": 3127388,
+    "nome": "Goianá"
+  },
+  {
+    "id": 3127404,
+    "nome": "Gonçalves"
+  },
+  {
+    "id": 3127503,
+    "nome": "Gonzaga"
+  },
+  {
+    "id": 3127602,
+    "nome": "Gouveia"
+  },
+  {
+    "id": 3127701,
+    "nome": "Governador Valadares"
+  },
+  {
+    "id": 3127800,
+    "nome": "Grão Mogol"
+  },
+  {
+    "id": 3127909,
+    "nome": "Grupiara"
+  },
+  {
+    "id": 3128006,
+    "nome": "Guanhães"
+  },
+  {
+    "id": 3128105,
+    "nome": "Guapé"
+  },
+  {
+    "id": 3128204,
+    "nome": "Guaraciaba"
+  },
+  {
+    "id": 3128253,
+    "nome": "Guaraciama"
+  },
+  {
+    "id": 3128303,
+    "nome": "Guaranésia"
+  },
+  {
+    "id": 3128402,
+    "nome": "Guarani"
+  },
+  {
+    "id": 3128501,
+    "nome": "Guarará"
+  },
+  {
+    "id": 3128600,
+    "nome": "Guarda-Mor"
+  },
+  {
+    "id": 3128709,
+    "nome": "Guaxupé"
+  },
+  {
+    "id": 3128808,
+    "nome": "Guidoval"
+  },
+  {
+    "id": 3128907,
+    "nome": "Guimarânia"
+  },
+  {
+    "id": 3129004,
+    "nome": "Guiricema"
+  },
+  {
+    "id": 3129103,
+    "nome": "Gurinhatã"
+  },
+  {
+    "id": 3129202,
+    "nome": "Heliodora"
+  },
+  {
+    "id": 3129301,
+    "nome": "Iapu"
+  },
+  {
+    "id": 3129400,
+    "nome": "Ibertioga"
+  },
+  {
+    "id": 3129509,
+    "nome": "Ibiá"
+  },
+  {
+    "id": 3129608,
+    "nome": "Ibiaí"
+  },
+  {
+    "id": 3129657,
+    "nome": "Ibiracatu"
+  },
+  {
+    "id": 3129707,
+    "nome": "Ibiraci"
+  },
+  {
+    "id": 3129806,
+    "nome": "Ibirité"
+  },
+  {
+    "id": 3129905,
+    "nome": "Ibitiúra de Minas"
+  },
+  {
+    "id": 3130002,
+    "nome": "Ibituruna"
+  },
+  {
+    "id": 3130051,
+    "nome": "Icaraí de Minas"
+  },
+  {
+    "id": 3130101,
+    "nome": "Igarapé"
+  },
+  {
+    "id": 3130200,
+    "nome": "Igaratinga"
+  },
+  {
+    "id": 3130309,
+    "nome": "Iguatama"
+  },
+  {
+    "id": 3130408,
+    "nome": "Ijaci"
+  },
+  {
+    "id": 3130507,
+    "nome": "Ilicínea"
+  },
+  {
+    "id": 3130556,
+    "nome": "Imbé de Minas"
+  },
+  {
+    "id": 3130606,
+    "nome": "Inconfidentes"
+  },
+  {
+    "id": 3130655,
+    "nome": "Indaiabira"
+  },
+  {
+    "id": 3130705,
+    "nome": "Indianópolis"
+  },
+  {
+    "id": 3130804,
+    "nome": "Ingaí"
+  },
+  {
+    "id": 3130903,
+    "nome": "Inhapim"
+  },
+  {
+    "id": 3131000,
+    "nome": "Inhaúma"
+  },
+  {
+    "id": 3131109,
+    "nome": "Inimutaba"
+  },
+  {
+    "id": 3131158,
+    "nome": "Ipaba"
+  },
+  {
+    "id": 3131208,
+    "nome": "Ipanema"
+  },
+  {
+    "id": 3131307,
+    "nome": "Ipatinga"
+  },
+  {
+    "id": 3131406,
+    "nome": "Ipiaçu"
+  },
+  {
+    "id": 3131505,
+    "nome": "Ipuiúna"
+  },
+  {
+    "id": 3131604,
+    "nome": "Iraí de Minas"
+  },
+  {
+    "id": 3131703,
+    "nome": "Itabira"
+  },
+  {
+    "id": 3131802,
+    "nome": "Itabirinha"
+  },
+  {
+    "id": 3131901,
+    "nome": "Itabirito"
+  },
+  {
+    "id": 3132008,
+    "nome": "Itacambira"
+  },
+  {
+    "id": 3132107,
+    "nome": "Itacarambi"
+  },
+  {
+    "id": 3132206,
+    "nome": "Itaguara"
+  },
+  {
+    "id": 3132305,
+    "nome": "Itaipé"
+  },
+  {
+    "id": 3132404,
+    "nome": "Itajubá"
+  },
+  {
+    "id": 3132503,
+    "nome": "Itamarandiba"
+  },
+  {
+    "id": 3132602,
+    "nome": "Itamarati de Minas"
+  },
+  {
+    "id": 3132701,
+    "nome": "Itambacuri"
+  },
+  {
+    "id": 3132800,
+    "nome": "Itambé do Mato Dentro"
+  },
+  {
+    "id": 3132909,
+    "nome": "Itamogi"
+  },
+  {
+    "id": 3133006,
+    "nome": "Itamonte"
+  },
+  {
+    "id": 3133105,
+    "nome": "Itanhandu"
+  },
+  {
+    "id": 3133204,
+    "nome": "Itanhomi"
+  },
+  {
+    "id": 3133303,
+    "nome": "Itaobim"
+  },
+  {
+    "id": 3133402,
+    "nome": "Itapagipe"
+  },
+  {
+    "id": 3133501,
+    "nome": "Itapecerica"
+  },
+  {
+    "id": 3133600,
+    "nome": "Itapeva"
+  },
+  {
+    "id": 3133709,
+    "nome": "Itatiaiuçu"
+  },
+  {
+    "id": 3133758,
+    "nome": "Itaú de Minas"
+  },
+  {
+    "id": 3133808,
+    "nome": "Itaúna"
+  },
+  {
+    "id": 3133907,
+    "nome": "Itaverava"
+  },
+  {
+    "id": 3134004,
+    "nome": "Itinga"
+  },
+  {
+    "id": 3134103,
+    "nome": "Itueta"
+  },
+  {
+    "id": 3134202,
+    "nome": "Ituiutaba"
+  },
+  {
+    "id": 3134301,
+    "nome": "Itumirim"
+  },
+  {
+    "id": 3134400,
+    "nome": "Iturama"
+  },
+  {
+    "id": 3134509,
+    "nome": "Itutinga"
+  },
+  {
+    "id": 3134608,
+    "nome": "Jaboticatubas"
+  },
+  {
+    "id": 3134707,
+    "nome": "Jacinto"
+  },
+  {
+    "id": 3134806,
+    "nome": "Jacuí"
+  },
+  {
+    "id": 3134905,
+    "nome": "Jacutinga"
+  },
+  {
+    "id": 3135001,
+    "nome": "Jaguaraçu"
+  },
+  {
+    "id": 3135050,
+    "nome": "Jaíba"
+  },
+  {
+    "id": 3135076,
+    "nome": "Jampruca"
+  },
+  {
+    "id": 3135100,
+    "nome": "Janaúba"
+  },
+  {
+    "id": 3135209,
+    "nome": "Januária"
+  },
+  {
+    "id": 3135308,
+    "nome": "Japaraíba"
+  },
+  {
+    "id": 3135357,
+    "nome": "Japonvar"
+  },
+  {
+    "id": 3135407,
+    "nome": "Jeceaba"
+  },
+  {
+    "id": 3135456,
+    "nome": "Jenipapo de Minas"
+  },
+  {
+    "id": 3135506,
+    "nome": "Jequeri"
+  },
+  {
+    "id": 3135605,
+    "nome": "Jequitaí"
+  },
+  {
+    "id": 3135704,
+    "nome": "Jequitibá"
+  },
+  {
+    "id": 3135803,
+    "nome": "Jequitinhonha"
+  },
+  {
+    "id": 3135902,
+    "nome": "Jesuânia"
+  },
+  {
+    "id": 3136009,
+    "nome": "Joaíma"
+  },
+  {
+    "id": 3136108,
+    "nome": "Joanésia"
+  },
+  {
+    "id": 3136207,
+    "nome": "João Monlevade"
+  },
+  {
+    "id": 3136306,
+    "nome": "João Pinheiro"
+  },
+  {
+    "id": 3136405,
+    "nome": "Joaquim Felício"
+  },
+  {
+    "id": 3136504,
+    "nome": "Jordânia"
+  },
+  {
+    "id": 3136520,
+    "nome": "José Gonçalves de Minas"
+  },
+  {
+    "id": 3136553,
+    "nome": "José Raydan"
+  },
+  {
+    "id": 3136579,
+    "nome": "Josenópolis"
+  },
+  {
+    "id": 3136603,
+    "nome": "Nova União"
+  },
+  {
+    "id": 3136652,
+    "nome": "Juatuba"
+  },
+  {
+    "id": 3136702,
+    "nome": "Juiz de Fora"
+  },
+  {
+    "id": 3136801,
+    "nome": "Juramento"
+  },
+  {
+    "id": 3136900,
+    "nome": "Juruaia"
+  },
+  {
+    "id": 3136959,
+    "nome": "Juvenília"
+  },
+  {
+    "id": 3137007,
+    "nome": "Ladainha"
+  },
+  {
+    "id": 3137106,
+    "nome": "Lagamar"
+  },
+  {
+    "id": 3137205,
+    "nome": "Lagoa da Prata"
+  },
+  {
+    "id": 3137304,
+    "nome": "Lagoa dos Patos"
+  },
+  {
+    "id": 3137403,
+    "nome": "Lagoa Dourada"
+  },
+  {
+    "id": 3137502,
+    "nome": "Lagoa Formosa"
+  },
+  {
+    "id": 3137536,
+    "nome": "Lagoa Grande"
+  },
+  {
+    "id": 3137601,
+    "nome": "Lagoa Santa"
+  },
+  {
+    "id": 3137700,
+    "nome": "Lajinha"
+  },
+  {
+    "id": 3137809,
+    "nome": "Lambari"
+  },
+  {
+    "id": 3137908,
+    "nome": "Lamim"
+  },
+  {
+    "id": 3138005,
+    "nome": "Laranjal"
+  },
+  {
+    "id": 3138104,
+    "nome": "Lassance"
+  },
+  {
+    "id": 3138203,
+    "nome": "Lavras"
+  },
+  {
+    "id": 3138302,
+    "nome": "Leandro Ferreira"
+  },
+  {
+    "id": 3138351,
+    "nome": "Leme do Prado"
+  },
+  {
+    "id": 3138401,
+    "nome": "Leopoldina"
+  },
+  {
+    "id": 3138500,
+    "nome": "Liberdade"
+  },
+  {
+    "id": 3138609,
+    "nome": "Lima Duarte"
+  },
+  {
+    "id": 3138625,
+    "nome": "Limeira do Oeste"
+  },
+  {
+    "id": 3138658,
+    "nome": "Lontra"
+  },
+  {
+    "id": 3138674,
+    "nome": "Luisburgo"
+  },
+  {
+    "id": 3138682,
+    "nome": "Luislândia"
+  },
+  {
+    "id": 3138708,
+    "nome": "Luminárias"
+  },
+  {
+    "id": 3138807,
+    "nome": "Luz"
+  },
+  {
+    "id": 3138906,
+    "nome": "Machacalis"
+  },
+  {
+    "id": 3139003,
+    "nome": "Machado"
+  },
+  {
+    "id": 3139102,
+    "nome": "Madre de Deus de Minas"
+  },
+  {
+    "id": 3139201,
+    "nome": "Malacacheta"
+  },
+  {
+    "id": 3139250,
+    "nome": "Mamonas"
+  },
+  {
+    "id": 3139300,
+    "nome": "Manga"
+  },
+  {
+    "id": 3139409,
+    "nome": "Manhuaçu"
+  },
+  {
+    "id": 3139508,
+    "nome": "Manhumirim"
+  },
+  {
+    "id": 3139607,
+    "nome": "Mantena"
+  },
+  {
+    "id": 3139706,
+    "nome": "Maravilhas"
+  },
+  {
+    "id": 3139805,
+    "nome": "Mar de Espanha"
+  },
+  {
+    "id": 3139904,
+    "nome": "Maria da Fé"
+  },
+  {
+    "id": 3140001,
+    "nome": "Mariana"
+  },
+  {
+    "id": 3140100,
+    "nome": "Marilac"
+  },
+  {
+    "id": 3140159,
+    "nome": "Mário Campos"
+  },
+  {
+    "id": 3140209,
+    "nome": "Maripá de Minas"
+  },
+  {
+    "id": 3140308,
+    "nome": "Marliéria"
+  },
+  {
+    "id": 3140407,
+    "nome": "Marmelópolis"
+  },
+  {
+    "id": 3140506,
+    "nome": "Martinho Campos"
+  },
+  {
+    "id": 3140530,
+    "nome": "Martins Soares"
+  },
+  {
+    "id": 3140555,
+    "nome": "Mata Verde"
+  },
+  {
+    "id": 3140605,
+    "nome": "Materlândia"
+  },
+  {
+    "id": 3140704,
+    "nome": "Mateus Leme"
+  },
+  {
+    "id": 3140803,
+    "nome": "Matias Barbosa"
+  },
+  {
+    "id": 3140852,
+    "nome": "Matias Cardoso"
+  },
+  {
+    "id": 3140902,
+    "nome": "Matipó"
+  },
+  {
+    "id": 3141009,
+    "nome": "Mato Verde"
+  },
+  {
+    "id": 3141108,
+    "nome": "Matozinhos"
+  },
+  {
+    "id": 3141207,
+    "nome": "Matutina"
+  },
+  {
+    "id": 3141306,
+    "nome": "Medeiros"
+  },
+  {
+    "id": 3141405,
+    "nome": "Medina"
+  },
+  {
+    "id": 3141504,
+    "nome": "Mendes Pimentel"
+  },
+  {
+    "id": 3141603,
+    "nome": "Mercês"
+  },
+  {
+    "id": 3141702,
+    "nome": "Mesquita"
+  },
+  {
+    "id": 3141801,
+    "nome": "Minas Novas"
+  },
+  {
+    "id": 3141900,
+    "nome": "Minduri"
+  },
+  {
+    "id": 3142007,
+    "nome": "Mirabela"
+  },
+  {
+    "id": 3142106,
+    "nome": "Miradouro"
+  },
+  {
+    "id": 3142205,
+    "nome": "Miraí"
+  },
+  {
+    "id": 3142254,
+    "nome": "Miravânia"
+  },
+  {
+    "id": 3142304,
+    "nome": "Moeda"
+  },
+  {
+    "id": 3142403,
+    "nome": "Moema"
+  },
+  {
+    "id": 3142502,
+    "nome": "Monjolos"
+  },
+  {
+    "id": 3142601,
+    "nome": "Monsenhor Paulo"
+  },
+  {
+    "id": 3142700,
+    "nome": "Montalvânia"
+  },
+  {
+    "id": 3142809,
+    "nome": "Monte Alegre de Minas"
+  },
+  {
+    "id": 3142908,
+    "nome": "Monte Azul"
+  },
+  {
+    "id": 3143005,
+    "nome": "Monte Belo"
+  },
+  {
+    "id": 3143104,
+    "nome": "Monte Carmelo"
+  },
+  {
+    "id": 3143153,
+    "nome": "Monte Formoso"
+  },
+  {
+    "id": 3143203,
+    "nome": "Monte Santo de Minas"
+  },
+  {
+    "id": 3143302,
+    "nome": "Montes Claros"
+  },
+  {
+    "id": 3143401,
+    "nome": "Monte Sião"
+  },
+  {
+    "id": 3143450,
+    "nome": "Montezuma"
+  },
+  {
+    "id": 3143500,
+    "nome": "Morada Nova de Minas"
+  },
+  {
+    "id": 3143609,
+    "nome": "Morro da Garça"
+  },
+  {
+    "id": 3143708,
+    "nome": "Morro do Pilar"
+  },
+  {
+    "id": 3143807,
+    "nome": "Munhoz"
+  },
+  {
+    "id": 3143906,
+    "nome": "Muriaé"
+  },
+  {
+    "id": 3144003,
+    "nome": "Mutum"
+  },
+  {
+    "id": 3144102,
+    "nome": "Muzambinho"
+  },
+  {
+    "id": 3144201,
+    "nome": "Nacip Raydan"
+  },
+  {
+    "id": 3144300,
+    "nome": "Nanuque"
+  },
+  {
+    "id": 3144359,
+    "nome": "Naque"
+  },
+  {
+    "id": 3144375,
+    "nome": "Natalândia"
+  },
+  {
+    "id": 3144409,
+    "nome": "Natércia"
+  },
+  {
+    "id": 3144508,
+    "nome": "Nazareno"
+  },
+  {
+    "id": 3144607,
+    "nome": "Nepomuceno"
+  },
+  {
+    "id": 3144656,
+    "nome": "Ninheira"
+  },
+  {
+    "id": 3144672,
+    "nome": "Nova Belém"
+  },
+  {
+    "id": 3144706,
+    "nome": "Nova Era"
+  },
+  {
+    "id": 3144805,
+    "nome": "Nova Lima"
+  },
+  {
+    "id": 3144904,
+    "nome": "Nova Módica"
+  },
+  {
+    "id": 3145000,
+    "nome": "Nova Ponte"
+  },
+  {
+    "id": 3145059,
+    "nome": "Nova Porteirinha"
+  },
+  {
+    "id": 3145109,
+    "nome": "Nova Resende"
+  },
+  {
+    "id": 3145208,
+    "nome": "Nova Serrana"
+  },
+  {
+    "id": 3145307,
+    "nome": "Novo Cruzeiro"
+  },
+  {
+    "id": 3145356,
+    "nome": "Novo Oriente de Minas"
+  },
+  {
+    "id": 3145372,
+    "nome": "Novorizonte"
+  },
+  {
+    "id": 3145406,
+    "nome": "Olaria"
+  },
+  {
+    "id": 3145455,
+    "nome": "Olhos-d'Água"
+  },
+  {
+    "id": 3145505,
+    "nome": "Olímpio Noronha"
+  },
+  {
+    "id": 3145604,
+    "nome": "Oliveira"
+  },
+  {
+    "id": 3145703,
+    "nome": "Oliveira Fortes"
+  },
+  {
+    "id": 3145802,
+    "nome": "Onça de Pitangui"
+  },
+  {
+    "id": 3145851,
+    "nome": "Oratórios"
+  },
+  {
+    "id": 3145877,
+    "nome": "Orizânia"
+  },
+  {
+    "id": 3145901,
+    "nome": "Ouro Branco"
+  },
+  {
+    "id": 3146008,
+    "nome": "Ouro Fino"
+  },
+  {
+    "id": 3146107,
+    "nome": "Ouro Preto"
+  },
+  {
+    "id": 3146206,
+    "nome": "Ouro Verde de Minas"
+  },
+  {
+    "id": 3146255,
+    "nome": "Padre Carvalho"
+  },
+  {
+    "id": 3146305,
+    "nome": "Padre Paraíso"
+  },
+  {
+    "id": 3146404,
+    "nome": "Paineiras"
+  },
+  {
+    "id": 3146503,
+    "nome": "Pains"
+  },
+  {
+    "id": 3146552,
+    "nome": "Pai Pedro"
+  },
+  {
+    "id": 3146602,
+    "nome": "Paiva"
+  },
+  {
+    "id": 3146701,
+    "nome": "Palma"
+  },
+  {
+    "id": 3146750,
+    "nome": "Palmópolis"
+  },
+  {
+    "id": 3146909,
+    "nome": "Papagaios"
+  },
+  {
+    "id": 3147006,
+    "nome": "Paracatu"
+  },
+  {
+    "id": 3147105,
+    "nome": "Pará de Minas"
+  },
+  {
+    "id": 3147204,
+    "nome": "Paraguaçu"
+  },
+  {
+    "id": 3147303,
+    "nome": "Paraisópolis"
+  },
+  {
+    "id": 3147402,
+    "nome": "Paraopeba"
+  },
+  {
+    "id": 3147501,
+    "nome": "Passabém"
+  },
+  {
+    "id": 3147600,
+    "nome": "Passa Quatro"
+  },
+  {
+    "id": 3147709,
+    "nome": "Passa Tempo"
+  },
+  {
+    "id": 3147808,
+    "nome": "Passa Vinte"
+  },
+  {
+    "id": 3147907,
+    "nome": "Passos"
+  },
+  {
+    "id": 3147956,
+    "nome": "Patis"
+  },
+  {
+    "id": 3148004,
+    "nome": "Patos de Minas"
+  },
+  {
+    "id": 3148103,
+    "nome": "Patrocínio"
+  },
+  {
+    "id": 3148202,
+    "nome": "Patrocínio do Muriaé"
+  },
+  {
+    "id": 3148301,
+    "nome": "Paula Cândido"
+  },
+  {
+    "id": 3148400,
+    "nome": "Paulistas"
+  },
+  {
+    "id": 3148509,
+    "nome": "Pavão"
+  },
+  {
+    "id": 3148608,
+    "nome": "Peçanha"
+  },
+  {
+    "id": 3148707,
+    "nome": "Pedra Azul"
+  },
+  {
+    "id": 3148756,
+    "nome": "Pedra Bonita"
+  },
+  {
+    "id": 3148806,
+    "nome": "Pedra do Anta"
+  },
+  {
+    "id": 3148905,
+    "nome": "Pedra do Indaiá"
+  },
+  {
+    "id": 3149002,
+    "nome": "Pedra Dourada"
+  },
+  {
+    "id": 3149101,
+    "nome": "Pedralva"
+  },
+  {
+    "id": 3149150,
+    "nome": "Pedras de Maria da Cruz"
+  },
+  {
+    "id": 3149200,
+    "nome": "Pedrinópolis"
+  },
+  {
+    "id": 3149309,
+    "nome": "Pedro Leopoldo"
+  },
+  {
+    "id": 3149408,
+    "nome": "Pedro Teixeira"
+  },
+  {
+    "id": 3149507,
+    "nome": "Pequeri"
+  },
+  {
+    "id": 3149606,
+    "nome": "Pequi"
+  },
+  {
+    "id": 3149705,
+    "nome": "Perdigão"
+  },
+  {
+    "id": 3149804,
+    "nome": "Perdizes"
+  },
+  {
+    "id": 3149903,
+    "nome": "Perdões"
+  },
+  {
+    "id": 3149952,
+    "nome": "Periquito"
+  },
+  {
+    "id": 3150000,
+    "nome": "Pescador"
+  },
+  {
+    "id": 3150109,
+    "nome": "Piau"
+  },
+  {
+    "id": 3150158,
+    "nome": "Piedade de Caratinga"
+  },
+  {
+    "id": 3150208,
+    "nome": "Piedade de Ponte Nova"
+  },
+  {
+    "id": 3150307,
+    "nome": "Piedade do Rio Grande"
+  },
+  {
+    "id": 3150406,
+    "nome": "Piedade dos Gerais"
+  },
+  {
+    "id": 3150505,
+    "nome": "Pimenta"
+  },
+  {
+    "id": 3150539,
+    "nome": "Pingo-d'Água"
+  },
+  {
+    "id": 3150570,
+    "nome": "Pintópolis"
+  },
+  {
+    "id": 3150604,
+    "nome": "Piracema"
+  },
+  {
+    "id": 3150703,
+    "nome": "Pirajuba"
+  },
+  {
+    "id": 3150802,
+    "nome": "Piranga"
+  },
+  {
+    "id": 3150901,
+    "nome": "Piranguçu"
+  },
+  {
+    "id": 3151008,
+    "nome": "Piranguinho"
+  },
+  {
+    "id": 3151107,
+    "nome": "Pirapetinga"
+  },
+  {
+    "id": 3151206,
+    "nome": "Pirapora"
+  },
+  {
+    "id": 3151305,
+    "nome": "Piraúba"
+  },
+  {
+    "id": 3151404,
+    "nome": "Pitangui"
+  },
+  {
+    "id": 3151503,
+    "nome": "Piumhi"
+  },
+  {
+    "id": 3151602,
+    "nome": "Planura"
+  },
+  {
+    "id": 3151701,
+    "nome": "Poço Fundo"
+  },
+  {
+    "id": 3151800,
+    "nome": "Poços de Caldas"
+  },
+  {
+    "id": 3151909,
+    "nome": "Pocrane"
+  },
+  {
+    "id": 3152006,
+    "nome": "Pompéu"
+  },
+  {
+    "id": 3152105,
+    "nome": "Ponte Nova"
+  },
+  {
+    "id": 3152131,
+    "nome": "Ponto Chique"
+  },
+  {
+    "id": 3152170,
+    "nome": "Ponto dos Volantes"
+  },
+  {
+    "id": 3152204,
+    "nome": "Porteirinha"
+  },
+  {
+    "id": 3152303,
+    "nome": "Porto Firme"
+  },
+  {
+    "id": 3152402,
+    "nome": "Poté"
+  },
+  {
+    "id": 3152501,
+    "nome": "Pouso Alegre"
+  },
+  {
+    "id": 3152600,
+    "nome": "Pouso Alto"
+  },
+  {
+    "id": 3152709,
+    "nome": "Prados"
+  },
+  {
+    "id": 3152808,
+    "nome": "Prata"
+  },
+  {
+    "id": 3152907,
+    "nome": "Pratápolis"
+  },
+  {
+    "id": 3153004,
+    "nome": "Pratinha"
+  },
+  {
+    "id": 3153103,
+    "nome": "Presidente Bernardes"
+  },
+  {
+    "id": 3153202,
+    "nome": "Presidente Juscelino"
+  },
+  {
+    "id": 3153301,
+    "nome": "Presidente Kubitschek"
+  },
+  {
+    "id": 3153400,
+    "nome": "Presidente Olegário"
+  },
+  {
+    "id": 3153509,
+    "nome": "Alto Jequitibá"
+  },
+  {
+    "id": 3153608,
+    "nome": "Prudente de Morais"
+  },
+  {
+    "id": 3153707,
+    "nome": "Quartel Geral"
+  },
+  {
+    "id": 3153806,
+    "nome": "Queluzito"
+  },
+  {
+    "id": 3153905,
+    "nome": "Raposos"
+  },
+  {
+    "id": 3154002,
+    "nome": "Raul Soares"
+  },
+  {
+    "id": 3154101,
+    "nome": "Recreio"
+  },
+  {
+    "id": 3154150,
+    "nome": "Reduto"
+  },
+  {
+    "id": 3154200,
+    "nome": "Resende Costa"
+  },
+  {
+    "id": 3154309,
+    "nome": "Resplendor"
+  },
+  {
+    "id": 3154408,
+    "nome": "Ressaquinha"
+  },
+  {
+    "id": 3154457,
+    "nome": "Riachinho"
+  },
+  {
+    "id": 3154507,
+    "nome": "Riacho dos Machados"
+  },
+  {
+    "id": 3154606,
+    "nome": "Ribeirão das Neves"
+  },
+  {
+    "id": 3154705,
+    "nome": "Ribeirão Vermelho"
+  },
+  {
+    "id": 3154804,
+    "nome": "Rio Acima"
+  },
+  {
+    "id": 3154903,
+    "nome": "Rio Casca"
+  },
+  {
+    "id": 3155009,
+    "nome": "Rio Doce"
+  },
+  {
+    "id": 3155108,
+    "nome": "Rio do Prado"
+  },
+  {
+    "id": 3155207,
+    "nome": "Rio Espera"
+  },
+  {
+    "id": 3155306,
+    "nome": "Rio Manso"
+  },
+  {
+    "id": 3155405,
+    "nome": "Rio Novo"
+  },
+  {
+    "id": 3155504,
+    "nome": "Rio Paranaíba"
+  },
+  {
+    "id": 3155603,
+    "nome": "Rio Pardo de Minas"
+  },
+  {
+    "id": 3155702,
+    "nome": "Rio Piracicaba"
+  },
+  {
+    "id": 3155801,
+    "nome": "Rio Pomba"
+  },
+  {
+    "id": 3155900,
+    "nome": "Rio Preto"
+  },
+  {
+    "id": 3156007,
+    "nome": "Rio Vermelho"
+  },
+  {
+    "id": 3156106,
+    "nome": "Ritápolis"
+  },
+  {
+    "id": 3156205,
+    "nome": "Rochedo de Minas"
+  },
+  {
+    "id": 3156304,
+    "nome": "Rodeiro"
+  },
+  {
+    "id": 3156403,
+    "nome": "Romaria"
+  },
+  {
+    "id": 3156452,
+    "nome": "Rosário da Limeira"
+  },
+  {
+    "id": 3156502,
+    "nome": "Rubelita"
+  },
+  {
+    "id": 3156601,
+    "nome": "Rubim"
+  },
+  {
+    "id": 3156700,
+    "nome": "Sabará"
+  },
+  {
+    "id": 3156809,
+    "nome": "Sabinópolis"
+  },
+  {
+    "id": 3156908,
+    "nome": "Sacramento"
+  },
+  {
+    "id": 3157005,
+    "nome": "Salinas"
+  },
+  {
+    "id": 3157104,
+    "nome": "Salto da Divisa"
+  },
+  {
+    "id": 3157203,
+    "nome": "Santa Bárbara"
+  },
+  {
+    "id": 3157252,
+    "nome": "Santa Bárbara do Leste"
+  },
+  {
+    "id": 3157278,
+    "nome": "Santa Bárbara do Monte Verde"
+  },
+  {
+    "id": 3157302,
+    "nome": "Santa Bárbara do Tugúrio"
+  },
+  {
+    "id": 3157336,
+    "nome": "Santa Cruz de Minas"
+  },
+  {
+    "id": 3157377,
+    "nome": "Santa Cruz de Salinas"
+  },
+  {
+    "id": 3157401,
+    "nome": "Santa Cruz do Escalvado"
+  },
+  {
+    "id": 3157500,
+    "nome": "Santa Efigênia de Minas"
+  },
+  {
+    "id": 3157609,
+    "nome": "Santa Fé de Minas"
+  },
+  {
+    "id": 3157658,
+    "nome": "Santa Helena de Minas"
+  },
+  {
+    "id": 3157708,
+    "nome": "Santa Juliana"
+  },
+  {
+    "id": 3157807,
+    "nome": "Santa Luzia"
+  },
+  {
+    "id": 3157906,
+    "nome": "Santa Margarida"
+  },
+  {
+    "id": 3158003,
+    "nome": "Santa Maria de Itabira"
+  },
+  {
+    "id": 3158102,
+    "nome": "Santa Maria do Salto"
+  },
+  {
+    "id": 3158201,
+    "nome": "Santa Maria do Suaçuí"
+  },
+  {
+    "id": 3158300,
+    "nome": "Santana da Vargem"
+  },
+  {
+    "id": 3158409,
+    "nome": "Santana de Cataguases"
+  },
+  {
+    "id": 3158508,
+    "nome": "Santana de Pirapama"
+  },
+  {
+    "id": 3158607,
+    "nome": "Santana do Deserto"
+  },
+  {
+    "id": 3158706,
+    "nome": "Santana do Garambéu"
+  },
+  {
+    "id": 3158805,
+    "nome": "Santana do Jacaré"
+  },
+  {
+    "id": 3158904,
+    "nome": "Santana do Manhuaçu"
+  },
+  {
+    "id": 3158953,
+    "nome": "Santana do Paraíso"
+  },
+  {
+    "id": 3159001,
+    "nome": "Santana do Riacho"
+  },
+  {
+    "id": 3159100,
+    "nome": "Santana dos Montes"
+  },
+  {
+    "id": 3159209,
+    "nome": "Santa Rita de Caldas"
+  },
+  {
+    "id": 3159308,
+    "nome": "Santa Rita de Jacutinga"
+  },
+  {
+    "id": 3159357,
+    "nome": "Santa Rita de Minas"
+  },
+  {
+    "id": 3159407,
+    "nome": "Santa Rita de Ibitipoca"
+  },
+  {
+    "id": 3159506,
+    "nome": "Santa Rita do Itueto"
+  },
+  {
+    "id": 3159605,
+    "nome": "Santa Rita do Sapucaí"
+  },
+  {
+    "id": 3159704,
+    "nome": "Santa Rosa da Serra"
+  },
+  {
+    "id": 3159803,
+    "nome": "Santa Vitória"
+  },
+  {
+    "id": 3159902,
+    "nome": "Santo Antônio do Amparo"
+  },
+  {
+    "id": 3160009,
+    "nome": "Santo Antônio do Aventureiro"
+  },
+  {
+    "id": 3160108,
+    "nome": "Santo Antônio do Grama"
+  },
+  {
+    "id": 3160207,
+    "nome": "Santo Antônio do Itambé"
+  },
+  {
+    "id": 3160306,
+    "nome": "Santo Antônio do Jacinto"
+  },
+  {
+    "id": 3160405,
+    "nome": "Santo Antônio do Monte"
+  },
+  {
+    "id": 3160454,
+    "nome": "Santo Antônio do Retiro"
+  },
+  {
+    "id": 3160504,
+    "nome": "Santo Antônio do Rio Abaixo"
+  },
+  {
+    "id": 3160603,
+    "nome": "Santo Hipólito"
+  },
+  {
+    "id": 3160702,
+    "nome": "Santos Dumont"
+  },
+  {
+    "id": 3160801,
+    "nome": "São Bento Abade"
+  },
+  {
+    "id": 3160900,
+    "nome": "São Brás do Suaçuí"
+  },
+  {
+    "id": 3160959,
+    "nome": "São Domingos das Dores"
+  },
+  {
+    "id": 3161007,
+    "nome": "São Domingos do Prata"
+  },
+  {
+    "id": 3161056,
+    "nome": "São Félix de Minas"
+  },
+  {
+    "id": 3161106,
+    "nome": "São Francisco"
+  },
+  {
+    "id": 3161205,
+    "nome": "São Francisco de Paula"
+  },
+  {
+    "id": 3161304,
+    "nome": "São Francisco de Sales"
+  },
+  {
+    "id": 3161403,
+    "nome": "São Francisco do Glória"
+  },
+  {
+    "id": 3161502,
+    "nome": "São Geraldo"
+  },
+  {
+    "id": 3161601,
+    "nome": "São Geraldo da Piedade"
+  },
+  {
+    "id": 3161650,
+    "nome": "São Geraldo do Baixio"
+  },
+  {
+    "id": 3161700,
+    "nome": "São Gonçalo do Abaeté"
+  },
+  {
+    "id": 3161809,
+    "nome": "São Gonçalo do Pará"
+  },
+  {
+    "id": 3161908,
+    "nome": "São Gonçalo do Rio Abaixo"
+  },
+  {
+    "id": 3162005,
+    "nome": "São Gonçalo do Sapucaí"
+  },
+  {
+    "id": 3162104,
+    "nome": "São Gotardo"
+  },
+  {
+    "id": 3162203,
+    "nome": "São João Batista do Glória"
+  },
+  {
+    "id": 3162252,
+    "nome": "São João da Lagoa"
+  },
+  {
+    "id": 3162302,
+    "nome": "São João da Mata"
+  },
+  {
+    "id": 3162401,
+    "nome": "São João da Ponte"
+  },
+  {
+    "id": 3162450,
+    "nome": "São João das Missões"
+  },
+  {
+    "id": 3162500,
+    "nome": "São João del Rei"
+  },
+  {
+    "id": 3162559,
+    "nome": "São João do Manhuaçu"
+  },
+  {
+    "id": 3162575,
+    "nome": "São João do Manteninha"
+  },
+  {
+    "id": 3162609,
+    "nome": "São João do Oriente"
+  },
+  {
+    "id": 3162658,
+    "nome": "São João do Pacuí"
+  },
+  {
+    "id": 3162708,
+    "nome": "São João do Paraíso"
+  },
+  {
+    "id": 3162807,
+    "nome": "São João Evangelista"
+  },
+  {
+    "id": 3162906,
+    "nome": "São João Nepomuceno"
+  },
+  {
+    "id": 3162922,
+    "nome": "São Joaquim de Bicas"
+  },
+  {
+    "id": 3162948,
+    "nome": "São José da Barra"
+  },
+  {
+    "id": 3162955,
+    "nome": "São José da Lapa"
+  },
+  {
+    "id": 3163003,
+    "nome": "São José da Safira"
+  },
+  {
+    "id": 3163102,
+    "nome": "São José da Varginha"
+  },
+  {
+    "id": 3163201,
+    "nome": "São José do Alegre"
+  },
+  {
+    "id": 3163300,
+    "nome": "São José do Divino"
+  },
+  {
+    "id": 3163409,
+    "nome": "São José do Goiabal"
+  },
+  {
+    "id": 3163508,
+    "nome": "São José do Jacuri"
+  },
+  {
+    "id": 3163607,
+    "nome": "São José do Mantimento"
+  },
+  {
+    "id": 3163706,
+    "nome": "São Lourenço"
+  },
+  {
+    "id": 3163805,
+    "nome": "São Miguel do Anta"
+  },
+  {
+    "id": 3163904,
+    "nome": "São Pedro da União"
+  },
+  {
+    "id": 3164001,
+    "nome": "São Pedro dos Ferros"
+  },
+  {
+    "id": 3164100,
+    "nome": "São Pedro do Suaçuí"
+  },
+  {
+    "id": 3164209,
+    "nome": "São Romão"
+  },
+  {
+    "id": 3164308,
+    "nome": "São Roque de Minas"
+  },
+  {
+    "id": 3164407,
+    "nome": "São Sebastião da Bela Vista"
+  },
+  {
+    "id": 3164431,
+    "nome": "São Sebastião da Vargem Alegre"
+  },
+  {
+    "id": 3164472,
+    "nome": "São Sebastião do Anta"
+  },
+  {
+    "id": 3164506,
+    "nome": "São Sebastião do Maranhão"
+  },
+  {
+    "id": 3164605,
+    "nome": "São Sebastião do Oeste"
+  },
+  {
+    "id": 3164704,
+    "nome": "São Sebastião do Paraíso"
+  },
+  {
+    "id": 3164803,
+    "nome": "São Sebastião do Rio Preto"
+  },
+  {
+    "id": 3164902,
+    "nome": "São Sebastião do Rio Verde"
+  },
+  {
+    "id": 3165008,
+    "nome": "São Tiago"
+  },
+  {
+    "id": 3165107,
+    "nome": "São Tomás de Aquino"
+  },
+  {
+    "id": 3165206,
+    "nome": "São Tomé das Letras"
+  },
+  {
+    "id": 3165305,
+    "nome": "São Vicente de Minas"
+  },
+  {
+    "id": 3165404,
+    "nome": "Sapucaí-Mirim"
+  },
+  {
+    "id": 3165503,
+    "nome": "Sardoá"
+  },
+  {
+    "id": 3165537,
+    "nome": "Sarzedo"
+  },
+  {
+    "id": 3165552,
+    "nome": "Setubinha"
+  },
+  {
+    "id": 3165560,
+    "nome": "Sem-Peixe"
+  },
+  {
+    "id": 3165578,
+    "nome": "Senador Amaral"
+  },
+  {
+    "id": 3165602,
+    "nome": "Senador Cortes"
+  },
+  {
+    "id": 3165701,
+    "nome": "Senador Firmino"
+  },
+  {
+    "id": 3165800,
+    "nome": "Senador José Bento"
+  },
+  {
+    "id": 3165909,
+    "nome": "Senador Modestino Gonçalves"
+  },
+  {
+    "id": 3166006,
+    "nome": "Senhora de Oliveira"
+  },
+  {
+    "id": 3166105,
+    "nome": "Senhora do Porto"
+  },
+  {
+    "id": 3166204,
+    "nome": "Senhora dos Remédios"
+  },
+  {
+    "id": 3166303,
+    "nome": "Sericita"
+  },
+  {
+    "id": 3166402,
+    "nome": "Seritinga"
+  },
+  {
+    "id": 3166501,
+    "nome": "Serra Azul de Minas"
+  },
+  {
+    "id": 3166600,
+    "nome": "Serra da Saudade"
+  },
+  {
+    "id": 3166709,
+    "nome": "Serra dos Aimorés"
+  },
+  {
+    "id": 3166808,
+    "nome": "Serra do Salitre"
+  },
+  {
+    "id": 3166907,
+    "nome": "Serrania"
+  },
+  {
+    "id": 3166956,
+    "nome": "Serranópolis de Minas"
+  },
+  {
+    "id": 3167004,
+    "nome": "Serranos"
+  },
+  {
+    "id": 3167103,
+    "nome": "Serro"
+  },
+  {
+    "id": 3167202,
+    "nome": "Sete Lagoas"
+  },
+  {
+    "id": 3167301,
+    "nome": "Silveirânia"
+  },
+  {
+    "id": 3167400,
+    "nome": "Silvianópolis"
+  },
+  {
+    "id": 3167509,
+    "nome": "Simão Pereira"
+  },
+  {
+    "id": 3167608,
+    "nome": "Simonésia"
+  },
+  {
+    "id": 3167707,
+    "nome": "Sobrália"
+  },
+  {
+    "id": 3167806,
+    "nome": "Soledade de Minas"
+  },
+  {
+    "id": 3167905,
+    "nome": "Tabuleiro"
+  },
+  {
+    "id": 3168002,
+    "nome": "Taiobeiras"
+  },
+  {
+    "id": 3168051,
+    "nome": "Taparuba"
+  },
+  {
+    "id": 3168101,
+    "nome": "Tapira"
+  },
+  {
+    "id": 3168200,
+    "nome": "Tapiraí"
+  },
+  {
+    "id": 3168309,
+    "nome": "Taquaraçu de Minas"
+  },
+  {
+    "id": 3168408,
+    "nome": "Tarumirim"
+  },
+  {
+    "id": 3168507,
+    "nome": "Teixeiras"
+  },
+  {
+    "id": 3168606,
+    "nome": "Teófilo Otoni"
+  },
+  {
+    "id": 3168705,
+    "nome": "Timóteo"
+  },
+  {
+    "id": 3168804,
+    "nome": "Tiradentes"
+  },
+  {
+    "id": 3168903,
+    "nome": "Tiros"
+  },
+  {
+    "id": 3169000,
+    "nome": "Tocantins"
+  },
+  {
+    "id": 3169059,
+    "nome": "Tocos do Moji"
+  },
+  {
+    "id": 3169109,
+    "nome": "Toledo"
+  },
+  {
+    "id": 3169208,
+    "nome": "Tombos"
+  },
+  {
+    "id": 3169307,
+    "nome": "Três Corações"
+  },
+  {
+    "id": 3169356,
+    "nome": "Três Marias"
+  },
+  {
+    "id": 3169406,
+    "nome": "Três Pontas"
+  },
+  {
+    "id": 3169505,
+    "nome": "Tumiritinga"
+  },
+  {
+    "id": 3169604,
+    "nome": "Tupaciguara"
+  },
+  {
+    "id": 3169703,
+    "nome": "Turmalina"
+  },
+  {
+    "id": 3169802,
+    "nome": "Turvolândia"
+  },
+  {
+    "id": 3169901,
+    "nome": "Ubá"
+  },
+  {
+    "id": 3170008,
+    "nome": "Ubaí"
+  },
+  {
+    "id": 3170057,
+    "nome": "Ubaporanga"
+  },
+  {
+    "id": 3170107,
+    "nome": "Uberaba"
+  },
+  {
+    "id": 3170206,
+    "nome": "Uberlândia"
+  },
+  {
+    "id": 3170305,
+    "nome": "Umburatiba"
+  },
+  {
+    "id": 3170404,
+    "nome": "Unaí"
+  },
+  {
+    "id": 3170438,
+    "nome": "União de Minas"
+  },
+  {
+    "id": 3170479,
+    "nome": "Uruana de Minas"
+  },
+  {
+    "id": 3170503,
+    "nome": "Urucânia"
+  },
+  {
+    "id": 3170529,
+    "nome": "Urucuia"
+  },
+  {
+    "id": 3170578,
+    "nome": "Vargem Alegre"
+  },
+  {
+    "id": 3170602,
+    "nome": "Vargem Bonita"
+  },
+  {
+    "id": 3170651,
+    "nome": "Vargem Grande do Rio Pardo"
+  },
+  {
+    "id": 3170701,
+    "nome": "Varginha"
+  },
+  {
+    "id": 3170750,
+    "nome": "Varjão de Minas"
+  },
+  {
+    "id": 3170800,
+    "nome": "Várzea da Palma"
+  },
+  {
+    "id": 3170909,
+    "nome": "Varzelândia"
+  },
+  {
+    "id": 3171006,
+    "nome": "Vazante"
+  },
+  {
+    "id": 3171030,
+    "nome": "Verdelândia"
+  },
+  {
+    "id": 3171071,
+    "nome": "Veredinha"
+  },
+  {
+    "id": 3171105,
+    "nome": "Veríssimo"
+  },
+  {
+    "id": 3171154,
+    "nome": "Vermelho Novo"
+  },
+  {
+    "id": 3171204,
+    "nome": "Vespasiano"
+  },
+  {
+    "id": 3171303,
+    "nome": "Viçosa"
+  },
+  {
+    "id": 3171402,
+    "nome": "Vieiras"
+  },
+  {
+    "id": 3171501,
+    "nome": "Mathias Lobato"
+  },
+  {
+    "id": 3171600,
+    "nome": "Virgem da Lapa"
+  },
+  {
+    "id": 3171709,
+    "nome": "Virgínia"
+  },
+  {
+    "id": 3171808,
+    "nome": "Virginópolis"
+  },
+  {
+    "id": 3171907,
+    "nome": "Virgolândia"
+  },
+  {
+    "id": 3172004,
+    "nome": "Visconde do Rio Branco"
+  },
+  {
+    "id": 3172103,
+    "nome": "Volta Grande"
+  },
+  {
+    "id": 3172202,
+    "nome": "Wenceslau Braz"
+  }
+]

@@ -31,6 +31,13 @@ Sistema de agente inteligente corporativo, modular e totalmente apartado da Cora
 - `#limpar` — Limpa o histórico de comparação atual para começar nova cotação do zero
 - `#status` — Mostra status do modelo IA, total de normas e última varredura do radar
 
+## Módulo 3 — Radar de Licitações Telecom (PNCP)
+
+- **Grupo WhatsApp Monitorado:** `Alertas Licitação Provedores` (migrado da Cora para a Amonet).
+- **Cobertura:** 63 municípios prioritários de MG + consulta estadual completa nos 853 municípios de MG (base IBGE oficial embutida).
+- **Agendamento:** Varredura regional diária (seg–sex 07:30) + varredura estadual MG (seg 08:30), editáveis na aba **🚨 Licitações PNCP** do Painel Web.
+- **Comandos no grupo:** `#licitacoes`, `#licitacoes radar`, `#licitacoes mg`, `#licitacoes <cidade>`, `#cidades`, `#regras`, `#ensinar <regra>`, `#ajuda`.
+
 ## Deploy Rápido na VM AWS EC2 (`3.91.5.99`)
 
 1. **Liberar porta `3334/tcp`** no Security Group da instância EC2 na AWS (mesma regra usada para a porta `3333`).

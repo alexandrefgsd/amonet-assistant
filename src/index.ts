@@ -15,6 +15,7 @@ async function bootstrap() {
   console.log(`• Organização:    ${config.organizationName}`);
   console.log(`• Empresa Padrão: ${company.legalName} (${company.tradeName}) — ${company.uf} (${company.taxRegime})`);
   console.log(`• Grupo Módulo 1: ${config.taxGroupName}`);
+  console.log(`• Grupo Módulo 3: ${config.tenderGroupName}`);
   console.log(`• Porta Painel:   ${config.port} (apartada da Cora)`);
   console.log(`• Processo PM2:   ${config.pm2AppName}`);
 

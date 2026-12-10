@@ -23,6 +23,12 @@ import {
   sendWelcomeGuideIfNeeded,
 } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { startTaxRadarScheduler } from '../modules/taxAnalysis/taxLegislationRadar.js';
+import {
+  isTenderGroup,
+  resolveTenderGroupJid,
+  startTenderDailyScheduler,
+} from '../modules/tenders/tenderScheduler.js';
+import { processTenderGroupMessage } from '../modules/tenders/tenderGroupHandler.js';
 
 const QR_STATE_FILE = path.join(config.dataDir, 'whatsapp_qr.json');
 const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -170,6 +176,12 @@ async function routeIncomingMessage(sock: WASocket, msg: WAMessage): Promise<voi
       // Módulo 1: Análise Tributária de Fornecedor ("Amonet no AnaliseTributoFornecedor")
       if (isTaxAnalysisGroup(groupName, jid)) {
         await processTaxGroupMessage(sock, msg, jid, groupName);
+        return;
+      }
+
+      // Módulo 3: Radar de Licitações Telecom (PNCP) ("Alertas Licitação Provedores")
+      if (isTenderGroup(groupName, jid)) {
+        await processTenderGroupMessage(sock, msg, jid, groupName);
         return;
       }
 
@@ -361,6 +373,12 @@ export async function startWhatsAppClient(): Promise<WASocket> {
 
         // Iniciar o agendador do Radar de Atualização Tributária
         startTaxRadarScheduler();
+
+        // Localizar automaticamente o grupo "Alertas Licitação Provedores" e iniciar agendador PNCP
+        resolveTenderGroupJid(sock).catch((err) =>
+          console.warn('[TenderScheduler] Aviso ao localizar grupo de Licitações:', err)
+        );
+        startTenderDailyScheduler(sock);
       }
     });
 
