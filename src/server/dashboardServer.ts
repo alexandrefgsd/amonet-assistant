@@ -497,6 +497,18 @@ ${
     });
   });
 
+  app.get('/api/tax/cnpj-card/:cnpj', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+      const profile = await supplierTaxLookup.lookupCnpj(req.params.cnpj, { forceRefresh });
+      const html = supplierTaxLookup.renderPrintableCnpjCardHtml(profile);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.send(html);
+    } catch (err: any) {
+      res.status(400).send(`<h3>Erro ao emitir comprovante CNPJ</h3><p>${err?.message || err}</p>`);
+    }
+  });
+
   app.get('/api/tax/supplier/:cnpj', async (req, res) => {
     try {
       const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';

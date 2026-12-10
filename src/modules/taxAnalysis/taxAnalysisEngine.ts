@@ -567,7 +567,10 @@ ${legislationContext}
 ${internalRulesContext}
 
 === SUA METODOLOGIA OBRIGATÓRIA DE ANÁLISE ===
-1. **Use os dados oficiais do Dossiê RFB do Fornecedor (quando consultados acima)** para confirmar com precisão se o fornecedor é **Optante pelo Simples Nacional**, **MEI (SIMEI)**, **Lucro Real** ou **Lucro Presumido**, sua **UF**, **CNAE**, **Situação Cadastral** e **Inscrição Estadual**. Caso nenhum CNPJ tenha sido fornecido e o regime do fornecedor não esteja claro, recomende que a equipe informe o CNPJ para a Amonet consultar automaticamente o enquadramento oficial.
+1. **Use os dados oficiais do Comprovante Cadastral & Regularidade RFB do Fornecedor (quando consultados acima)** para:
+   - Confirmar com precisão se o CNPJ está **REGULAR**, **ATENÇÃO** ou **IRREGULAR** (Situação Cadastral, motivo, data de abertura, situação especial, Inscrição Estadual habilitada, capital social e QSA/sócios);
+   - Validar a **aderência dos CNAEs (principal e secundários)** ao produto ou serviço faturado na NF/orçamento — alertando claramente se houver incompatibilidade de CNAE, empresa recém-aberta ou capital social desproporcional ao contrato;
+   - Confirmar se o fornecedor é **Optante pelo Simples Nacional**, **MEI (SIMEI)**, **Lucro Real** ou **Lucro Presumido** e sua **UF**. Caso nenhum CNPJ tenha sido fornecido e o regime/regularidade não estejam claros, recomende que a equipe informe o CNPJ para consulta automática pela Amonet.
 2. **Sempre verifique legislação e alíquotas atuais via Google Search** quando houver menção a NCM, CEST, ICMS-ST, Convênios CONFAZ, regras recentes da Reforma Tributária (LC 214/2025, virada 2026 → 2027, CBS/IBS), alíquotas estaduais de MG ou dúvidas normativas. Nunca chute uma norma ou alíquota sem confirmar.
 3. **Foco absoluto em Custo Efetivo Real Após Impostos (Net Effective Cost)**:
    - Calcule claramente: Preço Bruto + Tributos incidentes na entrada não recuperáveis (ex: IPI quando não creditável, **DIFAL-MG em base dupla** para compras interestaduais de uso/consumo ou ativo, ICMS-ST) − Créditos tributários efetivamente aproveitáveis pela ${company.legalName} no Lucro Real (PIS/COFINS 9,25% quando aplicável; ICMS/CIAP 1/48 ponderado pelo mix SCM/SVA; CBS/IBS conforme vigência) = **Custo Efetivo Líquido**.

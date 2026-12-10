@@ -110,7 +110,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `🚀 *Como usar:*\n` +
     `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
     `🛠️ *Comandos úteis:*\n` +
-    `• *#optante <CNPJ>* (ou *#cnpj <CNPJ>*) — Consulta oficial do regime tributário do fornecedor (Simples Nacional, MEI, Lucro Real/Presumido, UF, IE), cadastra automaticamente o fornecedor e compara com alternativas na base\n` +
+    `• *#regularidade <CNPJ>* (ou *#cartao <CNPJ>* / *#optante <CNPJ>*) — Emite o espelho do Cartão CNPJ RFB, analisa regularidade cadastral (Situação, CNAEs, QSA, IE, Capital Social, Simples/Regime) e compara com fornecedores da base\n` +
     `• *#fornecedores [busca]* — Lista todos os fornecedores externos cadastrados no ambiente com eficiência tributária e últimas cotações\n` +
     `• *#intercompany* (ou *#incorporacoes*) — Mostra o mapa das empresas do Grupo BrSuper / Incorporadas e aprendizados societários\n` +
     `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
@@ -324,8 +324,14 @@ async function handleGroupCommand(
     return true;
   }
 
-  if (lower.startsWith('#optante ') || lower.startsWith('#cnpj ')) {
-    const rawCnpj = text.replace(/^#(optante|cnpj)\s+/i, '').trim();
+  if (
+    lower.startsWith('#optante ') ||
+    lower.startsWith('#cnpj ') ||
+    lower.startsWith('#regularidade ') ||
+    lower.startsWith('#cartao ') ||
+    lower.startsWith('#cartão ')
+  ) {
+    const rawCnpj = text.replace(/^#(optante|cnpj|regularidade|cart[aã]o)\s+/i, '').trim();
     await sendReaction(sock, msg, '🔎');
     try {
       const profile = await supplierTaxLookup.lookupCnpj(rawCnpj, { forceRefresh: true });

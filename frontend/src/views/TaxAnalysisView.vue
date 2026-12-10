@@ -145,13 +145,22 @@
             Verifica Simples Nacional, MEI, Histórico Lucro Real/Presumido (ECF), UF, CNAE e IE — consultado automaticamente em qualquer análise com CNPJ
           </p>
         </div>
-        <a
-          href="https://www8.receita.fazenda.gov.br/simplesnacional/aplicacoes.aspx?id=21"
-          target="_blank"
-          class="text-xs text-cyan-300 hover:underline shrink-0"
-        >
-          Portal Consulta Optantes RFB ↗
-        </a>
+        <div class="flex items-center gap-3 shrink-0">
+          <a
+            href="https://solucoes.receita.fazenda.gov.br/Servicos/cnpjreva/cnpjreva_solicitacao.asp"
+            target="_blank"
+            class="text-xs text-amber-300 hover:underline"
+          >
+            Cartão CNPJ RFB ↗
+          </a>
+          <a
+            href="https://www8.receita.fazenda.gov.br/simplesnacional/aplicacoes.aspx?id=21"
+            target="_blank"
+            class="text-xs text-cyan-300 hover:underline"
+          >
+            Optantes Simples RFB ↗
+          </a>
+        </div>
       </div>
 
       <div class="flex flex-wrap gap-2">
@@ -187,6 +196,19 @@
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <span
+              v-if="supplierProfile.regularityLevel"
+              class="text-[11px] font-bold px-2.5 py-1 rounded-full border"
+              :class="
+                supplierProfile.regularityLevel === 'REGULAR'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                  : supplierProfile.regularityLevel === 'ATENCAO'
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+              "
+            >
+              🛡️ {{ supplierProfile.regularityLevel }} ({{ supplierProfile.regularityScore }}/100)
+            </span>
+            <span
               class="text-[11px] font-bold px-2.5 py-1 rounded-full border"
               :class="
                 supplierProfile.simplesOptant
@@ -196,6 +218,12 @@
             >
               {{ supplierProfile.inferredCurrentRegime }}
             </span>
+            <button
+              @click="openCnpjCard(supplierProfile.cnpj)"
+              class="text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-bold cursor-pointer"
+            >
+              📄 Emitir Espelho CNPJ
+            </button>
             <button
               @click="insertSupplierIntoPrompt"
               class="text-[11px] px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer"
@@ -469,7 +497,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { apiFetch } from '../services/api';
+import { apiFetch, getStoredToken } from '../services/api';
 
 const companies = ref<any[]>([]);
 const selectedCompanyId = ref('');
@@ -654,6 +682,11 @@ async function lookupSupplier(forceRefresh = false) {
   } finally {
     lookingUpSupplier.value = false;
   }
+}
+
+function openCnpjCard(cnpj: string) {
+  const token = getStoredToken();
+  window.open(`/api/tax/cnpj-card/${cnpj}?token=${encodeURIComponent(token)}`, '_blank');
 }
 
 function insertSupplierIntoPrompt() {

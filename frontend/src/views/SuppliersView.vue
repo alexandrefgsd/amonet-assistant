@@ -128,10 +128,17 @@
                 {{ selected.cnpjFormatted }} • {{ selected.municipality }}/{{ selected.uf }} • Situação: {{ selected.registrationStatus }}
               </p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="text-xs font-bold px-2.5 py-1 rounded-full border uppercase" :class="effBadge(selected.efficiencyRating)">
                 Eficiência {{ selected.efficiencyRating }}
               </span>
+              <button
+                @click="openCnpjCard(selected.cnpj)"
+                class="text-xs px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer font-semibold"
+                title="Abrir Comprovante de Inscrição e Regularidade Cadastral (Espelho Cartão CNPJ imprimível)"
+              >
+                📄 Cartão CNPJ
+              </button>
               <button
                 @click="moveToIntercompany"
                 class="text-xs px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer"
@@ -230,7 +237,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import { apiFetch } from '../services/api';
+import { apiFetch, getStoredToken } from '../services/api';
 
 const suppliers = ref<any[]>([]);
 const selected = ref<any>(null);
@@ -341,6 +348,11 @@ async function saveQuote() {
   showQuoteForm.value = false;
   bannerMsg.value = '✅ Preço de referência salvo no histórico do fornecedor!';
   await loadSuppliers();
+}
+
+function openCnpjCard(cnpj: string) {
+  const token = getStoredToken();
+  window.open(`/api/tax/cnpj-card/${cnpj}?token=${encodeURIComponent(token)}`, '_blank');
 }
 
 async function moveToIntercompany() {
