@@ -15,6 +15,108 @@
       </button>
     </div>
 
+    <!-- Consulta Rápida Optante Simples Nacional / Regime do Fornecedor (CNPJ) -->
+    <div class="glass-panel rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="font-bold text-white">🔎 Consulta Optante & Regime Tributário do Fornecedor (Base RFB)</h3>
+          <p class="text-xs text-slate-400">
+            Verifica automaticamente Simples Nacional, MEI, Histórico Lucro Real/Presumido (ECF), UF, CNAE e Inscrição Estadual — a Amonet também faz essa consulta sozinha sempre que detectar um CNPJ nas propostas!
+          </p>
+        </div>
+        <a
+          href="https://www8.receita.fazenda.gov.br/simplesnacional/aplicacoes.aspx?id=21"
+          target="_blank"
+          class="text-xs text-cyan-300 hover:underline shrink-0"
+        >
+          Portal Consulta Optantes RFB ↗
+        </a>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <input
+          v-model="cnpjInput"
+          @keyup.enter="lookupSupplier(false)"
+          placeholder="Digite o CNPJ do fornecedor (ex: 00.000.000/0001-00)"
+          class="flex-1 min-w-[240px] glass-input rounded-xl px-3.5 py-2 text-sm text-white font-mono"
+        />
+        <button
+          @click="lookupSupplier(false)"
+          :disabled="lookingUpSupplier"
+          class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+        >
+          {{ lookingUpSupplier ? '⏳ Consultando RFB...' : '🔎 Consultar Fornecedor' }}
+        </button>
+      </div>
+
+      <p v-if="supplierError" class="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/30 rounded-xl px-3 py-2">
+        {{ supplierError }}
+      </p>
+
+      <div v-if="supplierProfile" class="glass-card rounded-xl p-4 space-y-3 border border-cyan-500/30">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="text-sm font-bold text-white">
+              {{ supplierProfile.legalName }}
+              <span v-if="supplierProfile.tradeName" class="text-slate-400 font-normal">({{ supplierProfile.tradeName }})</span>
+            </div>
+            <div class="text-xs text-slate-400 mt-0.5 font-mono">
+              {{ supplierProfile.cnpjFormatted }} • {{ supplierProfile.municipality }}/{{ supplierProfile.uf }} • Situação: {{ supplierProfile.registrationStatus }}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span
+              class="text-[11px] font-bold px-2.5 py-1 rounded-full border"
+              :class="
+                supplierProfile.simplesOptant
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+              "
+            >
+              {{ supplierProfile.inferredCurrentRegime }}
+            </span>
+            <button
+              @click="insertSupplierIntoPrompt"
+              class="text-[11px] px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold cursor-pointer"
+            >
+              ⚡ Usar na Análise Abaixo
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 text-xs">
+          <div class="bg-slate-900/60 rounded-lg p-2.5">
+            <div class="text-slate-400">Simples Nacional</div>
+            <div class="font-bold mt-0.5" :class="supplierProfile.simplesOptant ? 'text-amber-300' : 'text-emerald-300'">
+              {{ supplierProfile.simplesOptant === true ? `SIM (desde ${supplierProfile.simplesOptionDate || 'N/D'})` : supplierProfile.simplesOptant === false ? 'NÃO OPTANTE' : 'Indeterminado' }}
+            </div>
+          </div>
+          <div class="bg-slate-900/60 rounded-lg p-2.5">
+            <div class="text-slate-400">CNAE Principal</div>
+            <div class="text-slate-200 mt-0.5 truncate" :title="supplierProfile.mainCnaeDescription">
+              {{ supplierProfile.mainCnaeCode }} — {{ supplierProfile.mainCnaeDescription }}
+            </div>
+          </div>
+          <div class="bg-slate-900/60 rounded-lg p-2.5">
+            <div class="text-slate-400">Histórico Regime (ECF/RFB)</div>
+            <div class="text-slate-200 mt-0.5 truncate">
+              {{ supplierProfile.taxRegimeHistory?.length ? supplierProfile.taxRegimeHistory.slice(0, 2).map((h: any) => `${h.year}: ${h.regime}`).join(' | ') : 'Sem ECF público' }}
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div
+            v-for="(alert, idx) in supplierProfile.strategicAlertsForBrSuper || []"
+            :key="idx"
+            class="text-xs bg-slate-900/70 border border-slate-800 rounded-lg p-2.5 text-slate-200"
+          >
+            {{ alert }}
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Simulador / Laboratório Web -->
     <div class="glass-panel rounded-2xl p-5 space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -119,6 +221,16 @@
             </span>
           </div>
 
+          <div v-if="selectedAnalysis.consultedSuppliers?.length" class="flex flex-wrap gap-2">
+            <span
+              v-for="sup in selectedAnalysis.consultedSuppliers"
+              :key="sup.cnpj"
+              class="text-xs px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-200 border border-cyan-500/30"
+            >
+              🔎 {{ sup.legalName }} ({{ sup.cnpjFormatted }} • {{ sup.uf }} • {{ sup.inferredCurrentRegime }})
+            </span>
+          </div>
+
           <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 whitespace-pre-wrap leading-relaxed max-h-[520px] overflow-y-auto custom-scrollbar">
             {{ selectedAnalysis.responseText }}
           </div>
@@ -158,6 +270,35 @@ const prompt = ref('');
 const selectedFiles = ref<Array<{ name: string; mimeType: string; base64: string }>>([]);
 const analyzing = ref(false);
 const errorMsg = ref('');
+const cnpjInput = ref('');
+const lookingUpSupplier = ref(false);
+const supplierError = ref('');
+const supplierProfile = ref<any>(null);
+
+async function lookupSupplier(forceRefresh = false) {
+  const digits = cnpjInput.value.replace(/\D/g, '');
+  if (digits.length !== 14) {
+    supplierError.value = 'Informe um CNPJ válido com 14 dígitos.';
+    return;
+  }
+  lookingUpSupplier.value = true;
+  supplierError.value = '';
+  try {
+    const res = await apiFetch(`/api/tax/supplier/${digits}${forceRefresh ? '?refresh=true' : ''}`);
+    supplierProfile.value = res.supplier;
+  } catch (err: any) {
+    supplierError.value = err?.message || 'Não foi possível consultar este CNPJ.';
+  } finally {
+    lookingUpSupplier.value = false;
+  }
+}
+
+function insertSupplierIntoPrompt() {
+  if (!supplierProfile.value) return;
+  const s = supplierProfile.value;
+  const snippet = `Avaliar compra com o fornecedor ${s.legalName} (CNPJ ${s.cnpjFormatted}, UF ${s.uf}, Regime identificado: ${s.inferredCurrentRegime}). Vale manter e negociar adequação ou trocar de fornecedor? Dados da cotação: `;
+  prompt.value = prompt.value ? `${prompt.value}\n\n${snippet}` : snippet;
+}
 
 async function loadData() {
   const [compRes, anaRes] = await Promise.all([

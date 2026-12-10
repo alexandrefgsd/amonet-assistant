@@ -23,6 +23,7 @@ Sistema de agente inteligente corporativo, modular e totalmente apartado da Cora
 
 ## Comandos Rápidos no Grupo WhatsApp
 
+- `#optante <CNPJ>` (ou `#cnpj <CNPJ>`) — Consulta oficial do enquadramento tributário do fornecedor (Simples Nacional, MEI, Histórico Lucro Real/Presumido RFB, UF, CNAE, IE) e parecer de adequação/troca
 - `#ajuda` — Exibe o guia de uso da Amonet
 - `#radar` — Dispara busca imediata de novidades tributárias nas fontes oficiais
 - `#regras` — Exibe perfil fiscal da AS Informática S.A. e diretrizes internas ativas

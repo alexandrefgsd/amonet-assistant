@@ -10,6 +10,7 @@ import { MultimodalAttachment } from '../../ai/geminiClient.js';
 import { taxKnowledgeBase } from './taxKnowledgeBase.js';
 import { runTaxSupplierAnalysis } from './taxAnalysisEngine.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
+import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
 
 interface TaxGroupState {
   welcomeSent: boolean;
@@ -103,6 +104,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `🚀 *Como usar:*\n` +
     `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
     `🛠️ *Comandos úteis:*\n` +
+    `• *#optante <CNPJ>* (ou *#cnpj <CNPJ>*) — Consulta oficial do regime tributário do fornecedor (Simples Nacional, MEI, Lucro Real/Presumido, UF, IE) e parecer de eficiência\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -309,6 +311,25 @@ async function handleGroupCommand(
       `✅ *Nova diretriz fiscal salva na memória permanente da ${config.agentName}!*\n\n📌 _"${added.content}"_\n\nPassarei a considerar esta regra em todas as próximas análises da BrSuper.`,
       { quoted: msg, sock }
     );
+    return true;
+  }
+
+  if (lower.startsWith('#optante ') || lower.startsWith('#cnpj ')) {
+    const rawCnpj = text.replace(/^#(optante|cnpj)\s+/i, '').trim();
+    await sendReaction(sock, msg, '🔎');
+    try {
+      const profile = await supplierTaxLookup.lookupCnpj(rawCnpj, { forceRefresh: true });
+      const report = supplierTaxLookup.formatSupplierReportForWhatsApp(profile);
+      await sendWhatsAppText(groupJid, report, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+    } catch (err: any) {
+      await sendReaction(sock, msg, '⚠️');
+      await sendWhatsAppText(
+        groupJid,
+        `⚠️ *Consulta Optante:* ${err?.message || 'Não foi possível consultar este CNPJ.'}`,
+        { quoted: msg, sock }
+      );
+    }
     return true;
   }
 

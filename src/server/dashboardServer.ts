@@ -26,6 +26,7 @@ import {
   formatRadarBulletinForWhatsApp,
 } from '../modules/taxAnalysis/taxLegislationRadar.js';
 import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
+import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
 
 function generateQrSvg(qrRaw: string): string {
@@ -395,6 +396,21 @@ ${
   app.post('/api/tax/memory/clear', (_req, res) => {
     taxKnowledgeBase.clearGroupMemory();
     res.json({ success: true, message: 'Memória de sessão do grupo limpa com sucesso.' });
+  });
+
+  // ---- CONSULTA OPTANTE SIMPLES / REGIME TRIBUTÁRIO (CNPJ) ----
+  app.get('/api/tax/suppliers', (_req, res) => {
+    res.json({ suppliers: supplierTaxLookup.listCachedSuppliers() });
+  });
+
+  app.get('/api/tax/supplier/:cnpj', async (req, res) => {
+    try {
+      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+      const profile = await supplierTaxLookup.lookupCnpj(req.params.cnpj, { forceRefresh });
+      res.json({ success: true, supplier: profile });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   // ---- BASE DE LEGISLAÇÃO ----

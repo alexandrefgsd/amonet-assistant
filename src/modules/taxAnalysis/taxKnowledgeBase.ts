@@ -46,6 +46,14 @@ export interface TaxAnalysisRecord {
   companyId: string;
   requestSummary: string;
   attachments: Array<{ name: string; mimeType: string; sizeBytes: number }>;
+  consultedSuppliers?: Array<{
+    cnpj: string;
+    cnpjFormatted: string;
+    legalName: string;
+    uf: string;
+    simplesOptant: boolean | null;
+    inferredCurrentRegime: string;
+  }>;
   responseText: string;
   modelUsed: string;
   usedGoogleSearch: boolean;

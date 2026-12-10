@@ -2,9 +2,13 @@ import { config } from '../../config/env.js';
 import {
   runGeminiInteraction,
   MultimodalAttachment,
-  GroundingSource,
 } from '../../ai/geminiClient.js';
 import { companyProfileManager } from '../../services/companyProfileManager.js';
+import {
+  supplierTaxLookup,
+  extractValidCnpjsFromText,
+  SupplierTaxProfile,
+} from '../../services/supplierTaxLookup.js';
 import { sseManager } from '../../server/sseManager.js';
 import { taxKnowledgeBase, TaxAnalysisRecord } from './taxKnowledgeBase.js';
 
@@ -35,6 +39,36 @@ function getBrasiliaDateString(): string {
   }).format(new Date());
 }
 
+/**
+ * Se o usuário enviou PDF ou imagem de orçamento/NF sem digitar o CNPJ no texto,
+ * faz uma pré-extração rápida de CNPJs para consultar automaticamente o regime do fornecedor na RFB.
+ */
+async function preExtractCnpjsFromVisualAttachments(
+  attachments: MultimodalAttachment[],
+  excludeCnpjs: string[]
+): Promise<string[]> {
+  const visualDocs = attachments.filter((a) => a.type === 'document' || a.type === 'image').slice(0, 2);
+  if (visualDocs.length === 0) return [];
+
+  try {
+    const res = await runGeminiInteraction({
+      moduleId: 'tax-supplier-analysis',
+      model: 'gemini-3.5-flash-lite',
+      systemInstruction:
+        'Extraia exclusivamente todos os números de CNPJ presentes nos documentos/imagens fornecidos. Responda apenas os CNPJs separados por vírgula ou "NENHUM".',
+      prompt: 'Liste todos os CNPJs visíveis neste(s) arquivo(s).',
+      attachments: visualDocs,
+      enableGoogleSearch: false,
+      thinkingLevel: 'low',
+      label: 'Pré-extração CNPJ de anexo',
+    });
+    return extractValidCnpjsFromText(res.text, excludeCnpjs);
+  } catch (err) {
+    console.warn('[TaxEngine] Aviso na pré-extração de CNPJ de PDF/imagem:', err);
+    return [];
+  }
+}
+
 export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<TaxAnalysisOutput> {
   const startedAt = Date.now();
   const company =
@@ -45,6 +79,38 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
   const legislationContext = taxKnowledgeBase.formatKnowledgeForPrompt(16);
   const internalRulesContext = taxKnowledgeBase.formatInternalRulesForPrompt();
   const nowStr = getBrasiliaDateString();
+
+  // 1. Detecção automática de CNPJs de fornecedores (texto + XML/CSV + PDF/imagem)
+  const excludeCnpjs = company.cnpj ? [company.cnpj] : [];
+  const textBlobForCnpj = [
+    input.userText || '',
+    ...(input.extractedTextFiles || []).map((f) => f.content),
+  ].join('\n');
+
+  let detectedCnpjs = extractValidCnpjsFromText(textBlobForCnpj, excludeCnpjs);
+  if (detectedCnpjs.length === 0 && input.attachments && input.attachments.length > 0) {
+    detectedCnpjs = await preExtractCnpjsFromVisualAttachments(input.attachments, excludeCnpjs);
+  }
+
+  // 2. Consulta oficial RFB (Consulta Optante Simples Nacional / MEI / Histórico Regime Tributário / IE)
+  const consultedSupplierProfiles: SupplierTaxProfile[] = [];
+  for (const cnpj of detectedCnpjs.slice(0, 4)) {
+    try {
+      const profile = await supplierTaxLookup.lookupCnpj(cnpj);
+      consultedSupplierProfiles.push(profile);
+    } catch (err: any) {
+      console.warn(`[TaxEngine] Aviso ao consultar CNPJ ${cnpj}:`, err?.message || err);
+    }
+  }
+
+  const suppliersDossierBlock =
+    consultedSupplierProfiles.length > 0
+      ? [
+          '=== CONSULTA OFICIAL DE OPTANTE SIMPLES NACIONAL & REGIME TRIBUTÁRIO DOS FORNECEDORES (BASE RFB) ===',
+          ...consultedSupplierProfiles.map((p) => supplierTaxLookup.formatSupplierProfileForPrompt(p)),
+          '=== FIM DO DOSSIÊ DOS FORNECEDORES ===',
+        ].join('\n\n')
+      : '';
 
   const systemInstruction = `Você é a **Amonet**, agente especialista sênior em **Análise de Eficiência Tributária de Fornecedores e Estruturação de Compras** para a **${company.legalName} (${company.tradeName})**, parte do **${config.organizationName}**.
 
@@ -59,22 +125,27 @@ ${legislationContext}
 ${internalRulesContext}
 
 === SUA METODOLOGIA OBRIGATÓRIA DE ANÁLISE ===
-1. **Sempre verifique legislação e alíquotas atuais via Google Search** quando houver menção a NCM, CEST, ICMS-ST, Convênios CONFAZ, regras recentes da Reforma Tributária (LC 214/2025, virada 2026 → 2027, CBS/IBS), alíquotas estaduais de MG ou dúvidas normativas. Nunca chute uma norma ou alíquota sem confirmar.
-2. **Foco absoluto em Custo Efetivo Real Após Impostos (Net Effective Cost)**:
+1. **Use os dados oficiais do Dossiê RFB do Fornecedor (quando consultados acima)** para confirmar com precisão se o fornecedor é **Optante pelo Simples Nacional**, **MEI (SIMEI)**, **Lucro Real** ou **Lucro Presumido**, sua **UF**, **CNAE**, **Situação Cadastral** e **Inscrição Estadual**. Caso nenhum CNPJ tenha sido fornecido e o regime do fornecedor não esteja claro, recomende que a equipe informe o CNPJ para a Amonet consultar automaticamente o enquadramento oficial.
+2. **Sempre verifique legislação e alíquotas atuais via Google Search** quando houver menção a NCM, CEST, ICMS-ST, Convênios CONFAZ, regras recentes da Reforma Tributária (LC 214/2025, virada 2026 → 2027, CBS/IBS), alíquotas estaduais de MG ou dúvidas normativas. Nunca chute uma norma ou alíquota sem confirmar.
+3. **Foco absoluto em Custo Efetivo Real Após Impostos (Net Effective Cost)**:
    - Calcule claramente: Preço Bruto + Tributos incidentes na entrada não recuperáveis (ex: IPI quando não creditável, **DIFAL-MG em base dupla** para compras interestaduais de uso/consumo ou ativo, ICMS-ST) − Créditos tributários efetivamente aproveitáveis pela ${company.legalName} no Lucro Real (PIS/COFINS 9,25% quando aplicável; ICMS/CIAP 1/48 ponderado pelo mix SCM/SVA; CBS/IBS conforme vigência) = **Custo Efetivo Líquido**.
-   - Se a operação envolver **Serviços Tomados**, detalhe também as **retenções obrigatórias na fonte** (IRRF, CSRF 4,65%, INSS 11%, ISS) e explique claramente a diferença entre retenção (impacto de caixa/compliance) e custo efetivo real.
-   - Sempre explicite as **premissas assumidas** (ex: destinação do item — Insumo SCM, Revenda, Ativo Imobilizado CIAP, Uso/Consumo ou Serviço; UF do fornecedor; regime tributário do fornecedor). Se faltar algum dado decisivo (como NCM, UF ou regime do fornecedor), entregue o cenário mais provável já calculado E pergunte objetivamente o dado faltante para refinar.
-3. **Comparativo entre Fornecedores e Ponto de Equilíbrio**:
-   - Quando houver 2 ou mais cotações (na mesma mensagem ou enviadas em mensagens anteriores do grupo), apresente um comparativo direto (Preço Bruto vs Tributos Adicionais vs Créditos Aproveitáveis vs **Custo Efetivo Líquido**) e indique o **desconto mínimo / ponto de equilíbrio** que o fornecedor mais caro no líquido precisaria oferecer para empatar.
-4. **Visão Estratégica de Estruturação & Reforma Tributária (2026 → 2027+)**:
-   - Sugira melhorias concretas nas condições de compra: negociação de preço, escolha do regime/UF do fornecedor, compra vs locação/comodato, segregação de produto vs serviço em nota fiscal, conferência de destaque de crédito na NF-e/NFS-e, e alertas da transição CBS/IBS (especialmente fornecedores do Simples Nacional em contratos que avancem por 2027+).
-5. **Formato ideal para WhatsApp (executivo, escaneável e objetivo)**:
-   - Use negrito (*texto*) no estilo WhatsApp, listas curtas com marcadores e números bem formatados em Real (R$ 10.000,00).
-   - Evite tabelas markdown largas com pipes (|) que quebram no celular — prefira blocos comparativos limpos por opção (Opção A vs Opção B) e um Resumo Executivo no topo!
-   - Adapte a extensão: se for uma dúvida pontual rápida, seja direta e objetiva; se for uma cotação, PDF, XML ou comparativo completo, faça a análise completa com memória de cálculo passo a passo.
-   - Jamais invente números que não estejam nos documentos; cite claramente a base legal aplicada.`;
+   - Se a operação envolver **Serviços Tomados**, detalhe também as **retenções obrigatórias na fonte** (IRRF, CSRF 4,65%, INSS 11%, ISS) e explique a diferença entre retenção (caixa/compliance) e custo efetivo real.
+4. **Orientação Prática: Adequar o Fornecedor vs. Trocar de Fornecedor**:
+   - Com base no enquadramento oficial (Simples Nacional, MEI, Presumido ou Real) e na UF do fornecedor, SEMPRE entregue recomendações objetivas sobre:
+     a) **Como adequar a condição com o fornecedor atual** (ex: percentual exato de desconto mínimo para compensar menor crédito de ICMS ou CBS/IBS; exigir destaque de crédito permitido no CSOSN 101; sugerir que o fornecedor do Simples avalie o **recolhimento regular "por fora" de CBS/IBS** previsto na LC 214/2025 para 2027+ a fim de manter competitividade B2B; solicitar declaração de optante para dispensa de retenção IRRF/CSRF em serviços; segregar produto vs serviço na NF; ajustar cláusula contratual de reequilíbrio tributário); E
+     b) **Quando vale a pena trocar de fornecedor** (ex: migrar para fornecedor do **Lucro Real ou Presumido** e/ou sediado em **MG** para eliminar o DIFAL-MG em base dupla e maximizar créditos fiscais, indicando o ganho estimado em R$ e %).
+5. **Comparativo entre Fornecedores e Ponto de Equilíbrio**:
+   - Quando houver 2 ou mais cotações (na mesma mensagem ou enviadas em mensagens anteriores do grupo), apresente um comparativo direto (Preço Bruto vs Tributos Adicionais vs Créditos Aproveitáveis vs **Custo Efetivo Líquido**) e indique o **ponto de equilíbrio**.
+6. **Formato ideal para WhatsApp (executivo, escaneável e objetivo)**:
+   - Use negrito (*texto*) no estilo WhatsApp, listas curtas com marcadores e valores formatados em Real (R$ 10.000,00).
+   - Evite tabelas markdown largas com pipes (|) que quebram no celular — prefira blocos comparativos limpos por opção e um Resumo Executivo no topo.
+   - Cite claramente a base legal aplicada e, quando tiver consultado CNPJ, informe o status oficial (Optante Simples / Não Optante / Regime RFB) no início da resposta.`;
 
   const promptParts: string[] = [];
+
+  if (suppliersDossierBlock) {
+    promptParts.push(suppliersDossierBlock);
+  }
 
   if (input.includeGroupHistory) {
     const history = taxKnowledgeBase.getGroupMemory();
@@ -103,7 +174,7 @@ ${internalRulesContext}
   promptParts.push(
     `SOLICITAÇÃO ATUAL DE ${input.senderName}:\n` +
       (cleanUserText ||
-        `Analise tributariamente o(s) arquivo(s) enviado(s) (${attachmentNames || 'anexo'}) sob a ótica da ${company.legalName} (${company.tradeName}), extraindo valores, regime do fornecedor, UF, NCM/serviço, créditos aproveitáveis, DIFAL/ST/retenções e o custo efetivo líquido após impostos.`)
+        `Analise tributariamente o(s) arquivo(s) enviado(s) (${attachmentNames || 'anexo'}) sob a ótica da ${company.legalName} (${company.tradeName}), utilizando o dossiê RFB do(s) fornecedor(es) quando disponível, calculando créditos aproveitáveis, DIFAL/ST/retenções, custo efetivo líquido e orientando sobre adequação ou troca de fornecedor.`)
   );
 
   const result = await runGeminiInteraction({
@@ -138,6 +209,14 @@ ${internalRulesContext}
     companyId: company.id,
     requestSummary: summary,
     attachments: input.attachmentMeta || [],
+    consultedSuppliers: consultedSupplierProfiles.map((p) => ({
+      cnpj: p.cnpj,
+      cnpjFormatted: p.cnpjFormatted,
+      legalName: p.legalName,
+      uf: p.uf,
+      simplesOptant: p.simplesOptant,
+      inferredCurrentRegime: p.inferredCurrentRegime,
+    })),
     responseText: formattedWhatsAppMessage,
     modelUsed: result.modelUsed,
     usedGoogleSearch: result.usedGoogleSearch,
@@ -168,6 +247,7 @@ ${internalRulesContext}
     requestSummary: record.requestSummary,
     durationMs: record.durationMs,
     usedGoogleSearch: record.usedGoogleSearch,
+    consultedSuppliersCount: consultedSupplierProfiles.length,
   });
 
   return { record, formattedWhatsAppMessage };
