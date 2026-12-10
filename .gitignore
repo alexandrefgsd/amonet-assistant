@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-frontend/
+auth_info/
+data/
+.env
+*.tar.gz
+*.zip
+*.log
+.DS_Store
+Thumbs.db

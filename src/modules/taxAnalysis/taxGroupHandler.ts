@@ -1,0 +1,409 @@
+import fs from 'fs';
+import path from 'path';
+import { WASocket, WAMessage, downloadMediaMessage } from '@whiskeysockets/baileys';
+import { config } from '../../config/env.js';
+import { moduleManager } from '../../services/moduleManager.js';
+import { companyProfileManager } from '../../services/companyProfileManager.js';
+import { chatStore } from '../../whatsapp/chatStore.js';
+import { sendWhatsAppText, sendReaction } from '../../whatsapp/messenger.js';
+import { MultimodalAttachment } from '../../ai/geminiClient.js';
+import { taxKnowledgeBase } from './taxKnowledgeBase.js';
+import { runTaxSupplierAnalysis } from './taxAnalysisEngine.js';
+import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
+
+interface TaxGroupState {
+  welcomeSent: boolean;
+  welcomeSentAt?: string;
+  groupJid?: string;
+}
+
+const GROUP_STATE_FILE = path.join(config.dataDir, 'tax_group_state.json');
+const MAX_ATTACHMENT_BYTES = 18 * 1024 * 1024; // 18 MB
+
+function normalizeText(str: string): string {
+  return (str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+}
+
+function loadGroupState(): TaxGroupState {
+  try {
+    if (fs.existsSync(GROUP_STATE_FILE)) {
+      return JSON.parse(fs.readFileSync(GROUP_STATE_FILE, 'utf-8'));
+    }
+  } catch {}
+  return { welcomeSent: false };
+}
+
+function saveGroupState(state: TaxGroupState): void {
+  try {
+    if (!fs.existsSync(config.dataDir)) {
+      fs.mkdirSync(config.dataDir, { recursive: true });
+    }
+    fs.writeFileSync(GROUP_STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  } catch {}
+}
+
+/**
+ * Identifica se o grupo corresponde ao "Amonet no AnaliseTributoFornecedor"
+ */
+export function isTaxAnalysisGroup(groupName?: string | null, groupJid?: string): boolean {
+  const savedJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+  if (groupJid && savedJid && groupJid === savedJid) {
+    return true;
+  }
+
+  if (!groupName) return false;
+  const norm = normalizeText(groupName);
+  const targetNorm = normalizeText(config.taxGroupName);
+
+  if (norm === targetNorm) return true;
+  if (norm.includes('analisetributofornecedor')) return true;
+  if (norm.includes('amonet') && norm.includes('tributo') && norm.includes('fornecedor')) return true;
+
+  return false;
+}
+
+export async function resolveTaxAnalysisGroupJid(sock: WASocket): Promise<string | null> {
+  const cached = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+  if (cached) return cached;
+
+  try {
+    const groups = await sock.groupFetchAllParticipating();
+    for (const [jid, meta] of Object.entries(groups)) {
+      if (meta?.subject) {
+        chatStore.upsertChat({ id: jid, name: meta.subject });
+        if (isTaxAnalysisGroup(meta.subject, jid)) {
+          moduleManager.setResolvedGroupJid('tax-supplier-analysis', jid);
+          console.log(`[TaxGroup] ⚖️ Grupo localizado e vinculado: "${meta.subject}" (${jid})`);
+          return jid;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[TaxGroup] Aviso ao listar grupos do WhatsApp:', err);
+  }
+  return null;
+}
+
+export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string): Promise<void> {
+  const state = loadGroupState();
+  if (state.welcomeSent && state.groupJid === groupJid) return;
+
+  const company = companyProfileManager.getDefaultProfile();
+  const guide =
+    `⚖️ *Olá! Eu sou a ${config.agentName} — Inteligência Tributária do ${config.organizationName}.*\n\n` +
+    `Estou conectada neste grupo (*${config.taxGroupName}*) para apoiar a *${company.legalName} (${company.tradeName})* na análise de eficiência tributária de fornecedores e cálculo do *custo efetivo real após impostos*.\n\n` +
+    `📌 *Perfil Fiscal Configurado:*\n` +
+    `• Regime: *Lucro Real (Não-Cumulativo)* | Sede: *${company.uf}*\n` +
+    `• Validação em tempo real com *Google Search* (RFB, SEFAZ-MG, CONFAZ e Reforma Tributária CBS/IBS 2026–2027)\n` +
+    `• *Radar Tributário Automático* com alertas de mudanças críticas\n\n` +
+    `🚀 *Como usar:*\n` +
+    `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
+    `🛠️ *Comandos úteis:*\n` +
+    `• *#ajuda* — Exibe este guia\n` +
+    `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
+    `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
+    `• *#regra <texto>* — Salva uma nova orientação da contabilidade/diretoria\n` +
+    `• *#limpar* — Inicia uma nova rodada de comparação limpa\n` +
+    `• *#status* — Exibe status técnico e última atualização tributária`;
+
+  const ok = await sendWhatsAppText(groupJid, guide, { sock });
+  if (ok) {
+    saveGroupState({ welcomeSent: true, welcomeSentAt: new Date().toISOString(), groupJid });
+  }
+}
+
+function unwrapMessageContent(message: any): any {
+  if (!message) return null;
+  if (message.ephemeralMessage?.message) return unwrapMessageContent(message.ephemeralMessage.message);
+  if (message.viewOnceMessage?.message) return unwrapMessageContent(message.viewOnceMessage.message);
+  if (message.viewOnceMessageV2?.message) return unwrapMessageContent(message.viewOnceMessageV2.message);
+  if (message.documentWithCaptionMessage?.message) {
+    return unwrapMessageContent(message.documentWithCaptionMessage.message);
+  }
+  return message;
+}
+
+function extractTextFromMessage(msg: WAMessage): string {
+  const m = unwrapMessageContent(msg.message);
+  if (!m) return '';
+  return (
+    m.conversation ||
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.videoMessage?.caption ||
+    ''
+  ).trim();
+}
+
+async function extractMediaFromMessage(
+  sock: WASocket,
+  msg: WAMessage
+): Promise<{
+  attachments: MultimodalAttachment[];
+  attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }>;
+  extractedTextFiles: Array<{ name: string; content: string }>;
+}> {
+  const m = unwrapMessageContent(msg.message);
+  const attachments: MultimodalAttachment[] = [];
+  const attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }> = [];
+  const extractedTextFiles: Array<{ name: string; content: string }> = [];
+
+  if (!m) return { attachments, attachmentMeta, extractedTextFiles };
+
+  const hasImage = Boolean(m.imageMessage);
+  const hasDoc = Boolean(m.documentMessage);
+  const hasAudio = Boolean(m.audioMessage);
+
+  if (!hasImage && !hasDoc && !hasAudio) {
+    return { attachments, attachmentMeta, extractedTextFiles };
+  }
+
+  try {
+    const buffer = (await downloadMediaMessage(
+      msg as any,
+      'buffer',
+      {},
+      { logger: console as any, reuploadRequest: sock.updateMediaMessage }
+    )) as Buffer;
+
+    if (!buffer || buffer.length === 0) {
+      return { attachments, attachmentMeta, extractedTextFiles };
+    }
+
+    if (buffer.length > MAX_ATTACHMENT_BYTES) {
+      console.warn(`[TaxGroup] Anexo ignorado por exceder 18MB (${buffer.length} bytes).`);
+      return { attachments, attachmentMeta, extractedTextFiles };
+    }
+
+    if (hasImage) {
+      const mimeType = m.imageMessage.mimetype || 'image/jpeg';
+      const name = `imagem_${Date.now()}.${mimeType.includes('png') ? 'png' : 'jpg'}`;
+      attachments.push({ type: 'image', mimeType, base64Data: buffer.toString('base64'), fileName: name });
+      attachmentMeta.push({ name, mimeType, sizeBytes: buffer.length });
+    } else if (hasAudio) {
+      const mimeType = m.audioMessage.mimetype || 'audio/ogg';
+      const name = `audio_${Date.now()}.ogg`;
+      attachments.push({ type: 'audio', mimeType, base64Data: buffer.toString('base64'), fileName: name });
+      attachmentMeta.push({ name, mimeType, sizeBytes: buffer.length });
+    } else if (hasDoc) {
+      const mimeType = (m.documentMessage.mimetype || 'application/octet-stream').toLowerCase();
+      const fileName = m.documentMessage.fileName || `documento_${Date.now()}`;
+      const lowerName = fileName.toLowerCase();
+
+      attachmentMeta.push({ name: fileName, mimeType, sizeBytes: buffer.length });
+
+      // Arquivos textuais estruturados (XML NF-e/NFS-e, CSV, TXT, JSON) são injetados diretamente no prompt
+      if (
+        mimeType.includes('xml') ||
+        mimeType.includes('csv') ||
+        mimeType.includes('text/') ||
+        mimeType.includes('json') ||
+        lowerName.endsWith('.xml') ||
+        lowerName.endsWith('.csv') ||
+        lowerName.endsWith('.txt') ||
+        lowerName.endsWith('.json')
+      ) {
+        extractedTextFiles.push({
+          name: fileName,
+          content: buffer.toString('utf-8'),
+        });
+      } else if (mimeType.startsWith('image/')) {
+        attachments.push({ type: 'image', mimeType, base64Data: buffer.toString('base64'), fileName });
+      } else {
+        // PDF e demais documentos suportados nativamente pelo Gemini Interactions API
+        attachments.push({
+          type: 'document',
+          mimeType: mimeType === 'application/octet-stream' && lowerName.endsWith('.pdf') ? 'application/pdf' : mimeType,
+          base64Data: buffer.toString('base64'),
+          fileName,
+        });
+      }
+    }
+  } catch (err) {
+    console.error('[TaxGroup] Erro ao baixar mídia da mensagem do WhatsApp:', err);
+  }
+
+  return { attachments, attachmentMeta, extractedTextFiles };
+}
+
+async function handleGroupCommand(
+  sock: WASocket,
+  msg: WAMessage,
+  groupJid: string,
+  text: string,
+  senderName: string
+): Promise<boolean> {
+  const lower = text.toLowerCase().trim();
+
+  if (lower === '#ajuda' || lower === '#guia') {
+    const state = loadGroupState();
+    saveGroupState({ ...state, welcomeSent: false });
+    await sendWelcomeGuideIfNeeded(sock, groupJid);
+    return true;
+  }
+
+  if (lower === '#limpar' || lower === '#reset') {
+    taxKnowledgeBase.clearGroupMemory();
+    await sendWhatsAppText(
+      groupJid,
+      `🧹 *Memória da sessão limpa!*\nPode enviar as novas cotações, PDFs ou XMLs que começaremos uma análise do zero.`,
+      { quoted: msg, sock }
+    );
+    return true;
+  }
+
+  if (lower === '#status') {
+    const kbCount = taxKnowledgeBase.listLegislation().length;
+    const rulesCount = taxKnowledgeBase.listInternalRules().filter((r) => r.active).length;
+    const analysesCount = taxKnowledgeBase.listAnalyses(300).length;
+    const radarCfg = getTaxRadarConfig();
+    const company = companyProfileManager.getDefaultProfile();
+
+    const statusMsg =
+      `📊 *Status da ${config.agentName} — Análise Tributária*\n\n` +
+      `• *Empresa Padrão:* ${company.legalName} (${company.tradeName}) — Lucro Real / ${company.uf}\n` +
+      `• *Modelo IA:* \`${config.geminiModel}\` + Google Search em tempo real\n` +
+      `• *Normas na Base:* ${kbCount} item(ns)\n` +
+      `• *Regras Internas BrSuper:* ${rulesCount} ativa(s)\n` +
+      `• *Análises Realizadas:* ${analysesCount}\n` +
+      `• *Último Radar Tributário:* ${radarCfg.lastRunAt ? new Date(radarCfg.lastRunAt).toLocaleString('pt-BR', { timeZone: config.timezone }) : 'Ainda não executado'}\n` +
+      `• *Resumo Radar:* ${radarCfg.lastRunSummary || 'Aguardando primeira varredura'}`;
+
+    await sendWhatsAppText(groupJid, statusMsg, { quoted: msg, sock });
+    return true;
+  }
+
+  if (lower === '#regras') {
+    const company = companyProfileManager.getDefaultProfile();
+    const rules = taxKnowledgeBase.listInternalRules().filter((r) => r.active);
+    const rulesText =
+      rules.length > 0
+        ? rules.map((r, i) => `${i + 1}. *${r.title}:* ${r.content}`).join('\n')
+        : '_Nenhuma regra interna extra cadastrada. Use `#regra <texto>` para cadastrar diretrizes da contabilidade._';
+
+    await sendWhatsAppText(
+      groupJid,
+      `📋 *Perfil Fiscal & Regras Ativas — ${company.legalName}*\n\n` +
+        `• *Regime:* Lucro Real (PIS ${company.pisRate}% / COFINS ${company.cofinsRate}% | ICMS Interno ${company.uf} ${company.icmsInternalRate}%)\n\n` +
+        `📌 *Diretrizes Internas da BrSuper:*\n${rulesText}`,
+      { quoted: msg, sock }
+    );
+    return true;
+  }
+
+  if (lower.startsWith('#regra ')) {
+    const ruleContent = text.slice(7).trim();
+    if (!ruleContent) return true;
+    const added = taxKnowledgeBase.addInternalRule(
+      `Diretriz via WhatsApp (${senderName})`,
+      ruleContent,
+      senderName
+    );
+    await sendWhatsAppText(
+      groupJid,
+      `✅ *Nova diretriz fiscal salva na memória permanente da ${config.agentName}!*\n\n📌 _"${added.content}"_\n\nPassarei a considerar esta regra em todas as próximas análises da BrSuper.`,
+      { quoted: msg, sock }
+    );
+    return true;
+  }
+
+  if (lower === '#radar' || lower === '#atualizar') {
+    await sendReaction(sock, msg, '📡');
+    await sendWhatsAppText(
+      groupJid,
+      `📡 *Executando Radar de Atualização Tributária em tempo real...*\nConsultando RFB, SEFAZ-MG, CONFAZ e Reforma Tributária (CBS/IBS 2026–2027). Aguarde alguns segundos...`,
+      { quoted: msg, sock }
+    );
+    const result = await runTaxLegislationRadar({
+      notifyGroup: false,
+      forceBulletinEvenIfNoNew: true,
+      triggerOrigin: `Comando #radar (${senderName})`,
+    });
+    await sendWhatsAppText(groupJid, result.bulletinText, { sock });
+    await sendReaction(sock, msg, result.success ? '✅' : '⚠️');
+    return true;
+  }
+
+  return false;
+}
+
+export async function processTaxGroupMessage(
+  sock: WASocket,
+  msg: WAMessage,
+  groupJid: string,
+  groupName: string
+): Promise<void> {
+  // Vincula automaticamente o JID caso ainda não estivesse salvo
+  if (!moduleManager.getResolvedGroupJid('tax-supplier-analysis')) {
+    moduleManager.setResolvedGroupJid('tax-supplier-analysis', groupJid);
+    console.log(`[TaxGroup] ⚖️ Grupo vinculado automaticamente via mensagem: "${groupName}" (${groupJid})`);
+  }
+
+  if (!moduleManager.isModuleEnabled('tax-supplier-analysis')) {
+    console.log('[TaxGroup] Módulo "Análise Tributária de Fornecedor" está desligado. Mensagem ignorada.');
+    return;
+  }
+
+  const text = extractTextFromMessage(msg);
+  const unwrapped = unwrapMessageContent(msg.message);
+  const hasSupportedMedia = Boolean(
+    unwrapped?.imageMessage || unwrapped?.documentMessage || unwrapped?.audioMessage
+  );
+
+  // Ignorar mensagens de sistema/reação/sticker sem texto nem documento
+  if (!text && !hasSupportedMedia) {
+    return;
+  }
+
+  const senderName = msg.pushName || 'Equipe BrSuper';
+  console.log(
+    `[TaxGroup] 📩 Nova mensagem de ${senderName} em "${groupName}": "${text.slice(0, 80) || '[Anexo]'}"`
+  );
+
+  // Comandos explícitos (#ajuda, #radar, #regra, #regras, #limpar, #status)
+  if (text.startsWith('#')) {
+    const handled = await handleGroupCommand(sock, msg, groupJid, text, senderName);
+    if (handled) return;
+  }
+
+  // Modo configurado: responder a TODAS as mensagens e arquivos enviados no grupo (exceto da própria Amonet)
+  await sendReaction(sock, msg, '⏳');
+  try {
+    await sock.sendPresenceUpdate('composing', groupJid);
+  } catch {}
+
+  try {
+    const media = await extractMediaFromMessage(sock, msg);
+
+    const { formattedWhatsAppMessage } = await runTaxSupplierAnalysis({
+      userText: text,
+      senderName,
+      channel: 'whatsapp_group',
+      attachments: media.attachments,
+      attachmentMeta: media.attachmentMeta,
+      extractedTextFiles: media.extractedTextFiles,
+      includeGroupHistory: true,
+    });
+
+    await sendWhatsAppText(groupJid, formattedWhatsAppMessage, { quoted: msg, sock });
+    await sendReaction(sock, msg, '✅');
+    console.log(`[TaxGroup] ✅ Análise tributária entregue para ${senderName} em "${groupName}".`);
+  } catch (err: any) {
+    console.error('[TaxGroup] ❌ Erro ao processar análise tributária:', err);
+    await sendReaction(sock, msg, '⚠️');
+    await sendWhatsAppText(
+      groupJid,
+      `⚠️ *Amonet:* Ocorreu um erro técnico ao processar esta análise (${err?.message || 'falha temporária'}). Tente reenviar em instantes ou verifique os logs no painel web.`,
+      { quoted: msg, sock }
+    );
+  } finally {
+    try {
+      await sock.sendPresenceUpdate('paused', groupJid);
+    } catch {}
+  }
+}

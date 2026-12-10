@@ -1,0 +1,565 @@
+import express from 'express';
+import cors from 'cors';
+import path from 'path';
+import fs from 'fs';
+import { createRequire } from 'module';
+import { config } from '../config/env.js';
+import { logger } from '../utils/logger.js';
+import { authService } from './authService.js';
+import { sseManager } from './sseManager.js';
+import { moduleManager, AmonetModuleId } from '../services/moduleManager.js';
+import { companyProfileManager } from '../services/companyProfileManager.js';
+import { aiUsageTracker } from '../services/aiUsageTracker.js';
+import { systemUpdater } from '../services/systemUpdater.js';
+import {
+  getWhatsAppConnectionInfo,
+  resetWhatsAppSession,
+} from '../whatsapp/client.js';
+import { chatStore } from '../whatsapp/chatStore.js';
+import { getActiveSocket, sendWhatsAppText } from '../whatsapp/messenger.js';
+import { taxKnowledgeBase } from '../modules/taxAnalysis/taxKnowledgeBase.js';
+import { runTaxSupplierAnalysis } from '../modules/taxAnalysis/taxAnalysisEngine.js';
+import {
+  getTaxRadarConfig,
+  updateTaxRadarConfig,
+  runTaxLegislationRadar,
+  formatRadarBulletinForWhatsApp,
+} from '../modules/taxAnalysis/taxLegislationRadar.js';
+import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
+import { MultimodalAttachment } from '../ai/geminiClient.js';
+
+function generateQrSvg(qrRaw: string): string {
+  const req = createRequire(import.meta.url);
+  const QRCode = req('qrcode-terminal/vendor/QRCode');
+  const QRErrorCorrectLevel = req('qrcode-terminal/vendor/QRCode/QRErrorCorrectLevel');
+  const qr = new QRCode(-1, QRErrorCorrectLevel.L);
+  qr.addData(qrRaw);
+  qr.make();
+  const count = qr.getModuleCount();
+  const cell = 6;
+  const margin = 18;
+  const size = count * cell + margin * 2;
+  let rects = '';
+  for (let r = 0; r < count; r++) {
+    for (let c = 0; c < count; c++) {
+      if (qr.isDark(r, c)) {
+        rects += `<rect x="${margin + c * cell}" y="${margin + r * cell}" width="${cell}" height="${cell}" fill="#0f172a"/>`;
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="280" height="280" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#ffffff"/>${rects}</svg>`;
+}
+
+export function createDashboardApp() {
+  const app = express();
+
+  app.use(cors());
+  app.use(express.json({ limit: '35mb' }));
+
+  // Transmite logs novos para clientes SSE em tempo real
+  logger.subscribe((entry) => {
+    sseManager.broadcast('log', entry);
+  });
+
+  // ==============================================================
+  // ROTAS PÚBLICAS (Health, QR Code WhatsApp, Login)
+  // ==============================================================
+  app.get('/api/health', (_req, res) => {
+    const wa = getWhatsAppConnectionInfo();
+    res.json({
+      ok: true,
+      agent: config.agentName,
+      organization: config.organizationName,
+      port: config.port,
+      whatsappStatus: wa.status,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  app.get('/whatsapp-qr', (_req, res) => {
+    try {
+      const wa = getWhatsAppConnectionInfo();
+      if (wa.connected) {
+        return res.send(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${config.agentName} — WhatsApp Conectado</title>
+<style>body{font-family:system-ui,sans-serif;background:#090d16;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+.card{background:#111827;border:1px solid #f59e0b55;border-radius:20px;padding:36px;max-width:460px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+h1{color:#fbbf24;margin:0 0 12px}p{color:#94a3b8;line-height:1.5}a{display:inline-block;margin-top:18px;background:#f59e0b;color:#090d16;font-weight:700;padding:10px 22px;border-radius:10px;text-decoration:none}</style></head>
+<body><div class="card"><h1>✅ ${config.agentName} Conectada!</h1>
+<p>O WhatsApp da <strong>${config.agentName} (${config.organizationName})</strong> está pareado e online como <strong>${wa.user?.name || config.agentName}</strong>.</p>
+<a href="/">Abrir Painel da ${config.agentName}</a></div></body></html>`);
+      }
+
+      const svgMarkup = wa.qr ? generateQrSvg(wa.qr) : '';
+      res.send(`<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="5">
+<title>${config.agentName} — Parear WhatsApp</title>
+<style>body{font-family:system-ui,sans-serif;background:#090d16;color:#f8fafc;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
+.card{background:#111827;border:1px solid #f59e0b44;border-radius:22px;padding:32px;max-width:480px;width:100%;text-align:center;box-shadow:0 24px 64px rgba(0,0,0,.55)}
+.badge{display:inline-block;background:#f59e0b22;color:#fbbf24;border:1px solid #f59e0b44;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.05em;margin-bottom:12px}
+h1{margin:0 0 8px;font-size:24px;color:#fff}.sub{color:#94a3b8;font-size:14px;margin:0 0 20px}
+.qr-box{background:#fff;padding:16px;border-radius:16px;display:inline-block;margin:4px 0 18px;box-shadow:0 12px 32px rgba(245,158,11,.15)}
+ol{text-align:left;color:#cbd5e1;font-size:13px;line-height:1.7;padding-left:20px;margin:0 0 14px}
+.meta{font-size:12px;color:#64748b}</style></head>
+<body><div class="card">
+<div class="badge">${config.organizationName.toUpperCase()} • WHATSAPP DEDICADO</div>
+<h1>Parear WhatsApp da ${config.agentName}</h1>
+<p class="sub">Escaneie o QR Code abaixo no celular da Amonet (esta página atualiza automaticamente a cada 5s).</p>
+${
+  svgMarkup
+    ? `<div class="qr-box">${svgMarkup}</div>`
+    : `<div style="padding:44px 20px;color:#fbbf24;font-weight:600">⏳ Aguardando geração do QR Code pelo Baileys...</div>`
+}
+<ol>
+<li>Abra o <strong>WhatsApp da Amonet</strong> no celular</li>
+<li>Acesse <strong>Aparelhos conectados → Conectar aparelho</strong></li>
+<li>Aponte a câmera para o QR Code acima</li>
+</ol>
+<div class="meta">${wa.qrUpdatedAt ? `QR gerado em: ${new Date(wa.qrUpdatedAt).toLocaleString('pt-BR', { timeZone: config.timezone })}` : 'Inicializando sessão...'}</div>
+</div></body></html>`);
+    } catch (err: any) {
+      res.status(500).send(`Erro ao gerar página de QR Code: ${err?.message || err}`);
+    }
+  });
+
+  app.post('/api/auth/login', (req, res) => {
+    const { username, password } = req.body || {};
+    if (!authService.validateCredentials(username, password)) {
+      return res.status(401).json({ success: false, error: 'Usuário ou senha inválidos.' });
+    }
+    const session = authService.generateToken(String(username).trim());
+    return res.json({
+      success: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+      user: String(username).trim(),
+    });
+  });
+
+  app.get('/api/auth/verify', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const check = authService.verifyToken(token);
+    if (!check.valid) {
+      return res.status(401).json({ valid: false });
+    }
+    return res.json({ valid: true, user: check.username });
+  });
+
+  app.post('/api/auth/logout', (req, res) => {
+    const authHeader = req.headers.authorization || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (token) authService.revokeToken(token);
+    return res.json({ success: true });
+  });
+
+  // ==============================================================
+  // MIDDLEWARE DE AUTENTICAÇÃO PARA /api/*
+  // ==============================================================
+  app.use('/api', (req, res, next) => {
+    const authHeader = req.headers.authorization || '';
+    const bearer = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const queryToken = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    const token = bearer || queryToken;
+
+    const check = authService.verifyToken(token);
+    if (!check.valid) {
+      return res.status(401).json({ error: 'Não autorizado. Faça login no painel da Amonet.' });
+    }
+    (req as any).user = check.username;
+    next();
+  });
+
+  // ==============================================================
+  // SSE STREAM EM TEMPO REAL
+  // ==============================================================
+  app.get('/api/events', (req, res) => {
+    const clientId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    sseManager.addClient(clientId, res, (req as any).user);
+  });
+
+  // ==============================================================
+  // STATUS GERAL, WHATSAPP & MÓDULOS
+  // ==============================================================
+  app.get('/api/status', async (_req, res) => {
+    const wa = getWhatsAppConnectionInfo();
+    let qrSvg: string | null = null;
+    if (wa.qr && !wa.connected) {
+      try {
+        qrSvg = generateQrSvg(wa.qr);
+      } catch {}
+    }
+    const version = await systemUpdater.getCurrentVersion();
+    const modules = moduleManager.getSummary();
+    const defaultCompany = companyProfileManager.getDefaultProfile();
+    const radarConfig = getTaxRadarConfig();
+    const legislation = taxKnowledgeBase.listLegislation();
+    const analyses = taxKnowledgeBase.listAnalyses(10);
+    const rules = taxKnowledgeBase.listInternalRules();
+
+    res.json({
+      agentName: config.agentName,
+      organizationName: config.organizationName,
+      port: config.port,
+      pm2AppName: config.pm2AppName,
+      geminiModel: config.geminiModel,
+      geminiConfigured: Boolean(config.geminiApiKey && config.geminiApiKey !== 'SUA_CHAVE_GEMINI_AQUI'),
+      taxGroupName: config.taxGroupName,
+      resolvedTaxGroupJid: moduleManager.getResolvedGroupJid('tax-supplier-analysis'),
+      whatsapp: {
+        ...wa,
+        qrSvg,
+      },
+      modules,
+      defaultCompany,
+      radarConfig,
+      stats: {
+        legislationCount: legislation.length,
+        criticalLegislationCount: legislation.filter((l) => l.impact === 'critico').length,
+        analysesCount: taxKnowledgeBase.listAnalyses(300).length,
+        activeRulesCount: rules.filter((r) => r.active).length,
+        groupMemoryTurns: taxKnowledgeBase.getGroupMemory().length,
+      },
+      recentAnalyses: analyses,
+      version,
+      sseClients: sseManager.getActiveCount(),
+      uptimeSeconds: Math.floor(process.uptime()),
+    });
+  });
+
+  app.post('/api/whatsapp/reset', async (_req, res) => {
+    try {
+      await resetWhatsAppSession();
+      res.json({ success: true, message: 'Sessão resetada. Um novo QR Code será gerado em segundos.' });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/whatsapp/resolve-group', async (_req, res) => {
+    try {
+      const sock = getActiveSocket();
+      if (!sock) {
+        return res.status(400).json({ success: false, error: 'WhatsApp da Amonet não está conectado.' });
+      }
+      moduleManager.setResolvedGroupJid('tax-supplier-analysis', null);
+      const jid = await resolveTaxAnalysisGroupJid(sock);
+      res.json({
+        success: Boolean(jid),
+        groupJid: jid,
+        message: jid
+          ? `Grupo "${config.taxGroupName}" localizado e vinculado (${jid}).`
+          : `Grupo "${config.taxGroupName}" não encontrado ainda. Verifique se o número da Amonet já foi adicionado ao grupo.`,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/whatsapp/groups', async (_req, res) => {
+    try {
+      const sock = getActiveSocket();
+      if (sock) {
+        try {
+          const all = await sock.groupFetchAllParticipating();
+          for (const [id, meta] of Object.entries(all)) {
+            if (meta?.subject) chatStore.upsertChat({ id, name: meta.subject });
+          }
+        } catch {}
+      }
+      res.json({ groups: chatStore.listGroups() });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/modules', (_req, res) => {
+    res.json(moduleManager.getSummary());
+  });
+
+  app.post('/api/modules/:id/toggle', (req, res) => {
+    try {
+      const moduleId = req.params.id as AmonetModuleId;
+      const { enabled } = req.body || {};
+      const updated = moduleManager.setModuleEnabled(moduleId, Boolean(enabled), `Painel Web (${(req as any).user})`);
+      sseManager.broadcast('modules:updated', moduleManager.getSummary());
+      res.json({ success: true, module: updated });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  // ==============================================================
+  // PERFIS EMPRESARIAIS (GRUPO BRSUPER)
+  // ==============================================================
+  app.get('/api/companies', (_req, res) => {
+    res.json({ companies: companyProfileManager.listProfiles() });
+  });
+
+  app.post('/api/companies', (req, res) => {
+    try {
+      const body = req.body || {};
+      if (!body.legalName || !body.tradeName) {
+        return res.status(400).json({ error: 'Razão Social e Nome Fantasia são obrigatórios.' });
+      }
+      const saved = companyProfileManager.upsertProfile(body);
+      res.json({ success: true, company: saved, companies: companyProfileManager.listProfiles() });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  app.delete('/api/companies/:id', (req, res) => {
+    const ok = companyProfileManager.deleteProfile(req.params.id);
+    if (!ok) {
+      return res.status(400).json({ error: 'Não é possível remover a única empresa cadastrada ou ID inválido.' });
+    }
+    res.json({ success: true, companies: companyProfileManager.listProfiles() });
+  });
+
+  // ==============================================================
+  // MÓDULO 1: ANÁLISE TRIBUTÁRIA DE FORNECEDOR
+  // ==============================================================
+  app.get('/api/tax/analyses', (req, res) => {
+    const limit = parseInt(String(req.query.limit || '50'), 10) || 50;
+    res.json({
+      analyses: taxKnowledgeBase.listAnalyses(limit),
+      groupMemory: taxKnowledgeBase.getGroupMemory(),
+    });
+  });
+
+  app.post('/api/tax/analyze', async (req, res) => {
+    try {
+      const { prompt, companyId, files } = req.body || {};
+      const attachments: MultimodalAttachment[] = [];
+      const attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }> = [];
+      const extractedTextFiles: Array<{ name: string; content: string }> = [];
+
+      if (Array.isArray(files)) {
+        for (const f of files) {
+          if (!f?.base64 || !f?.name) continue;
+          const mimeType = String(f.mimeType || 'application/octet-stream').toLowerCase();
+          const lowerName = String(f.name).toLowerCase();
+          const buf = Buffer.from(String(f.base64), 'base64');
+          attachmentMeta.push({ name: f.name, mimeType, sizeBytes: buf.length });
+
+          if (
+            mimeType.includes('xml') ||
+            mimeType.includes('csv') ||
+            mimeType.includes('text/') ||
+            mimeType.includes('json') ||
+            lowerName.endsWith('.xml') ||
+            lowerName.endsWith('.csv') ||
+            lowerName.endsWith('.txt')
+          ) {
+            extractedTextFiles.push({ name: f.name, content: buf.toString('utf-8') });
+          } else if (mimeType.startsWith('image/')) {
+            attachments.push({ type: 'image', mimeType, base64Data: f.base64, fileName: f.name });
+          } else if (mimeType.startsWith('audio/')) {
+            attachments.push({ type: 'audio', mimeType, base64Data: f.base64, fileName: f.name });
+          } else {
+            attachments.push({
+              type: 'document',
+              mimeType: lowerName.endsWith('.pdf') ? 'application/pdf' : mimeType,
+              base64Data: f.base64,
+              fileName: f.name,
+            });
+          }
+        }
+      }
+
+      if (!String(prompt || '').trim() && attachments.length === 0 && extractedTextFiles.length === 0) {
+        return res.status(400).json({ error: 'Informe o cenário/cotação ou anexe um arquivo para análise.' });
+      }
+
+      const result = await runTaxSupplierAnalysis({
+        userText: String(prompt || ''),
+        senderName: `${(req as any).user} (Painel Web)`,
+        channel: 'web_panel',
+        companyId,
+        attachments,
+        attachmentMeta,
+        extractedTextFiles,
+        includeGroupHistory: false,
+      });
+
+      res.json({ success: true, analysis: result.record });
+    } catch (err: any) {
+      console.error('[API:/tax/analyze] Erro:', err);
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/tax/memory/clear', (_req, res) => {
+    taxKnowledgeBase.clearGroupMemory();
+    res.json({ success: true, message: 'Memória de sessão do grupo limpa com sucesso.' });
+  });
+
+  // ---- BASE DE LEGISLAÇÃO ----
+  app.get('/api/tax/legislation', (req, res) => {
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const impact = typeof req.query.impact === 'string' ? req.query.impact : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    res.json({ items: taxKnowledgeBase.listLegislation({ category, impact, search }) });
+  });
+
+  app.post('/api/tax/legislation', (req, res) => {
+    const { title, category, impact, effectiveDate, legalBasis, summary, impactOnBrSuper, sourceUrl } = req.body || {};
+    if (!title || !summary) {
+      return res.status(400).json({ error: 'Título e resumo são obrigatórios.' });
+    }
+    const { item, isNew } = taxKnowledgeBase.addLegislationItem({
+      title,
+      category: category || 'outros',
+      impact: impact || 'medio',
+      effectiveDate: effectiveDate || 'Vigente',
+      legalBasis: legalBasis || 'Legislação Tributária',
+      summary,
+      impactOnBrSuper: impactOnBrSuper || 'Avaliar impacto nas compras da AS Informática S.A.',
+      sources: sourceUrl ? [{ title: legalBasis || title, url: sourceUrl }] : [],
+      origin: 'manual',
+      notifiedInGroup: false,
+    });
+    res.json({ success: true, item, isNew });
+  });
+
+  app.delete('/api/tax/legislation/:id', (req, res) => {
+    const ok = taxKnowledgeBase.deleteLegislationItem(req.params.id);
+    res.json({ success: ok });
+  });
+
+  app.post('/api/tax/legislation/:id/notify', async (req, res) => {
+    try {
+      const item = taxKnowledgeBase.listLegislation().find((i) => i.id === req.params.id);
+      if (!item) return res.status(404).json({ error: 'Norma não encontrada.' });
+
+      const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+      if (!groupJid) {
+        return res.status(400).json({ error: `Grupo "${config.taxGroupName}" ainda não conectado/vinculado no WhatsApp.` });
+      }
+
+      const text = formatRadarBulletinForWhatsApp([item], 'Alerta Tributário — Amonet');
+      const sent = await sendWhatsAppText(groupJid, text);
+      if (sent) taxKnowledgeBase.markNotified([item.id]);
+      res.json({ success: sent, message: sent ? 'Alerta publicado no grupo WhatsApp!' : 'Falha ao enviar.' });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  // ---- REGRAS INTERNAS BRSUPER ----
+  app.get('/api/tax/rules', (_req, res) => {
+    res.json({ rules: taxKnowledgeBase.listInternalRules() });
+  });
+
+  app.post('/api/tax/rules', (req, res) => {
+    const { title, content } = req.body || {};
+    if (!content || !String(content).trim()) {
+      return res.status(400).json({ error: 'Conteúdo da regra é obrigatório.' });
+    }
+    const rule = taxKnowledgeBase.addInternalRule(title || 'Diretriz Fiscal BrSuper', content, (req as any).user);
+    res.json({ success: true, rule });
+  });
+
+  app.patch('/api/tax/rules/:id', (req, res) => {
+    const updated = taxKnowledgeBase.toggleInternalRule(req.params.id, Boolean(req.body?.active));
+    if (!updated) return res.status(404).json({ error: 'Regra não encontrada.' });
+    res.json({ success: true, rule: updated });
+  });
+
+  app.delete('/api/tax/rules/:id', (req, res) => {
+    const ok = taxKnowledgeBase.deleteInternalRule(req.params.id);
+    res.json({ success: ok });
+  });
+
+  // ---- RADAR DE ATUALIZAÇÃO TRIBUTÁRIA ----
+  app.get('/api/tax/radar/config', (_req, res) => {
+    res.json({ config: getTaxRadarConfig() });
+  });
+
+  app.put('/api/tax/radar/config', (req, res) => {
+    const updated = updateTaxRadarConfig(req.body || {});
+    res.json({ success: true, config: updated });
+  });
+
+  app.post('/api/tax/radar/run', async (req, res) => {
+    const notifyGroup = Boolean(req.body?.notifyGroup);
+    const result = await runTaxLegislationRadar({
+      notifyGroup,
+      forceBulletinEvenIfNoNew: notifyGroup,
+      triggerOrigin: `Painel Web (${(req as any).user})`,
+    });
+    res.json(result);
+  });
+
+  // ==============================================================
+  // TELEMETRIA IA, LOGS & AUTO-ATUALIZAÇÃO
+  // ==============================================================
+  app.get('/api/usage', (req, res) => {
+    const days = parseInt(String(req.query.days || '30'), 10) || 30;
+    res.json(aiUsageTracker.getSummary(days));
+  });
+
+  app.get('/api/logs', (req, res) => {
+    const logs = logger.getLogs({
+      limit: parseInt(String(req.query.limit || '200'), 10) || 200,
+      level: typeof req.query.level === 'string' ? req.query.level : undefined,
+      tag: typeof req.query.tag === 'string' ? req.query.tag : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search : undefined,
+      sinceId: req.query.sinceId ? parseInt(String(req.query.sinceId), 10) : undefined,
+    });
+    res.json({ logs, stats: logger.getStats() });
+  });
+
+  app.delete('/api/logs', (_req, res) => {
+    logger.clear();
+    res.json({ success: true });
+  });
+
+  app.get('/api/system/version', async (_req, res) => {
+    res.json(await systemUpdater.getCurrentVersion());
+  });
+
+  app.post('/api/system/update', async (_req, res) => {
+    const result = await systemUpdater.runUpdate();
+    if (result.success) {
+      systemUpdater.scheduleRestart(2000);
+    }
+    res.json(result);
+  });
+
+  // ==============================================================
+  // FRONTEND VUE 3 ESTÁTICO (dist-frontend)
+  // ==============================================================
+  const distFrontendDir = path.resolve(process.cwd(), 'dist-frontend');
+  if (fs.existsSync(distFrontendDir)) {
+    app.use(express.static(distFrontendDir));
+    app.get(/^(?!\/api|\/whatsapp-qr).*/, (_req, res) => {
+      res.sendFile(path.join(distFrontendDir, 'index.html'));
+    });
+  } else {
+    app.get('/', (_req, res) => {
+      res.send(
+        `<h2>${config.agentName} API Online (Porta ${config.port})</h2>` +
+          `<p>Execute <code>npm run build:ui</code> para compilar o painel Vue 3.</p>` +
+          `<p><a href="/whatsapp-qr">Abrir Pareamento QR Code do WhatsApp</a></p>`
+      );
+    });
+  }
+
+  return app;
+}
+
+export function startDashboardServer(port = config.port): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const app = createDashboardApp();
+    const server = app.listen(port, '0.0.0.0', () => {
+      console.log(`[Dashboard] 🌐 Painel Web da ${config.agentName} rodando em http://0.0.0.0:${port}`);
+      console.log(`[Dashboard] 📱 Página de Pareamento WhatsApp: http://localhost:${port}/whatsapp-qr`);
+      resolve();
+    });
+    server.on('error', reject);
+  });
+}

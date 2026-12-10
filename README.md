@@ -1,0 +1,46 @@
+# ⚖️ Amonet — Agente de Inteligência Empresarial (Grupo BrSuper)
+
+Sistema de agente inteligente corporativo, modular e totalmente apartado da Cora, projetado para rodar na mesma VM AWS EC2 (`3.91.5.99`) em processo, porta, banco de dados e sessão WhatsApp independentes.
+
+## Separação Total da Cora na Mesma VM
+
+| Recurso | Cora (Pessoal/Operacional) | Amonet (Grupo BrSuper) |
+|---|---|---|
+| Diretório na VM | `~/cora-assistant` | `~/amonet-assistant` |
+| Processo PM2 | `cora` | `amonet` |
+| Porta Painel Web | `3333` | `3334` |
+| Sessão WhatsApp | `cora-assistant/auth_info` | `amonet-assistant/auth_info` |
+| Dados / Memória | `cora-assistant/data` | `amonet-assistant/data` |
+
+## Módulo 1 — Análise Tributária de Fornecedor
+
+- **Empresa Padrão:** AS Informática S.A. (BrSuper) — **Lucro Real (Não-Cumulativo)**, Sede **MG** (SCM / SVA / TI).
+- **Grupo WhatsApp Monitorado:** `Amonet no AnaliseTributoFornecedor`.
+- **Comportamento:** Responde automaticamente a todas as mensagens e arquivos enviados no grupo (texto, PDFs de orçamento/DANFE, imagens, XML de NF-e/NFS-e, CSV/TXT e áudios), exceto mensagens da própria Amonet.
+- **Motor de Atualização Tributária (2 Pilares):**
+  1. **Google Search Grounding em Tempo Real:** Toda análise utiliza Gemini 4 (`gemini-4-hydrogen`) com busca web nativa para validar alíquotas, NCM, DIFAL-MG (base dupla), ICMS-ST, Convênios CONFAZ e Reforma Tributária (LC 214/2025 — CBS/IBS 2026–2027).
+  2. **Radar Tributário Agendado:** Varredura automática (seg–sex 08:00 para alertas críticos/altos + boletim semanal segunda 08:30 + sob demanda via `#radar` ou Painel Web), atualizando continuamente a base de conhecimento tributário da Amonet.
+
+## Comandos Rápidos no Grupo WhatsApp
+
+- `#ajuda` — Exibe o guia de uso da Amonet
+- `#radar` — Dispara busca imediata de novidades tributárias nas fontes oficiais
+- `#regras` — Exibe perfil fiscal da AS Informática S.A. e diretrizes internas ativas
+- `#regra <texto>` — Salva uma nova orientação da contabilidade/diretoria na memória permanente
+- `#limpar` — Limpa o histórico de comparação atual para começar nova cotação do zero
+- `#status` — Mostra status do modelo IA, total de normas e última varredura do radar
+
+## Deploy Rápido na VM AWS EC2 (`3.91.5.99`)
+
+1. **Liberar porta `3334/tcp`** no Security Group da instância EC2 na AWS (mesma regra usada para a porta `3333`).
+2. **Subir para um repositório GitHub próprio** (ex: `alexandrefgsd/amonet-assistant`) e clonar na VM:
+   ```bash
+   cd ~
+   git clone https://github.com/SEU_USUARIO/amonet-assistant.git
+   cd amonet-assistant
+   bash setup_vps.sh
+   ```
+3. **Parear o WhatsApp da Amonet:**
+   - Acesse `http://3.91.5.99:3334/whatsapp-qr` no navegador (ou veja no Painel Web em `http://3.91.5.99:3334`, usuário padrão `alexandre` / senha padrão `amonet@2026` — alterável no `.env`).
+   - Escaneie o QR Code com o celular onde o WhatsApp da Amonet já está criado.
+   - Adicione a Amonet ao grupo **`Amonet no AnaliseTributoFornecedor`** — ela detectará o grupo automaticamente e enviará o guia inicial!
