@@ -64,6 +64,10 @@ export const useAmonetStore = defineStore('amonet', () => {
       loadStatus();
     });
 
+    es.addEventListener('suppliers:updated', () => {
+      loadStatus();
+    });
+
     es.addEventListener('log', (e: MessageEvent) => {
       try {
         const entry = JSON.parse(e.data);

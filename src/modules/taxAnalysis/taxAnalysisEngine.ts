@@ -9,6 +9,7 @@ import {
   extractValidCnpjsFromText,
   SupplierTaxProfile,
 } from '../../services/supplierTaxLookup.js';
+import { supplierRegistry, RegisteredSupplier } from '../../services/supplierRegistry.js';
 import { sseManager } from '../../server/sseManager.js';
 import {
   taxKnowledgeBase,
@@ -95,26 +96,46 @@ function toSafeNumber(val: any): number | null {
   return Number.isFinite(n) && n >= 0 ? Number(n.toFixed(2)) : null;
 }
 
-export async function extractFinancialMetricsFromAnalysis(
+export interface ExtractedSupplierQuote {
+  cnpj?: string | null;
+  supplierName?: string | null;
+  itemDescription: string;
+  ncm?: string | null;
+  unitLabel?: string | null;
+  grossUnitPriceBrl: number | null;
+  grossTotalPriceBrl: number | null;
+  effectiveUnitCostBrl: number | null;
+  effectiveTotalCostBrl: number | null;
+}
+
+export async function extractFinancialMetricsAndQuotes(
   requestSummary: string,
-  responseText: string
-): Promise<TaxFinancialMetrics | null> {
+  responseText: string,
+  knownSuppliers: Array<{ cnpj: string; legalName: string; tradeName: string }> = []
+): Promise<{ metrics: TaxFinancialMetrics | null; supplierQuotes: ExtractedSupplierQuote[] }> {
   try {
-    const systemInstruction = `Você é um extrator rigoroso de indicadores financeiros tributários para a AS Informática S.A. (BrSuper).
+    const knownBlock =
+      knownSuppliers.length > 0
+        ? `\nFORNECEDORES IDENTIFICADOS NESTA CONSULTA:\n${knownSuppliers
+            .map((s) => `- CNPJ ${s.cnpj}: ${s.legalName}${s.tradeName ? ` (${s.tradeName})` : ''}`)
+            .join('\n')}`
+        : '';
+
+    const systemInstruction = `Você é um extrator rigoroso de indicadores financeiros tributários e cotações por fornecedor para a AS Informática S.A. (BrSuper).
 REGRAS ANTI-ALUCINAÇÃO:
 - Extraia APENAS valores em Reais (R$) explicitamente mencionados ou calculados no parecer da Amonet.
 - NUNCA invente ou estime valores que não apareçam no texto.
-- Se a consulta for apenas uma dúvida conceitual ou de legislação sem valores em R$, retorne grossQuoteValueBrl: null, highestEffectiveCostBrl: null, bestEffectiveCostBrl: null, estimatedSavingsBrl: 0 e savingsType: "orientacao_preventiva".
+- Se a consulta for apenas uma dúvida conceitual ou de legislação sem valores em R$, retorne grossQuoteValueBrl: null, highestEffectiveCostBrl: null, bestEffectiveCostBrl: null, estimatedSavingsBrl: 0, savingsType: "orientacao_preventiva" e supplierQuotes: [].
 - Como calcular estimatedSavingsBrl (Poder de Economia Gerado):
   1) Se houver comparativo entre 2+ fornecedores/cenários: diferença entre o maior custo efetivo líquido (ou opção pior) e o melhor custo efetivo líquido recomendado.
   2) Se houver apenas 1 orçamento analisado: soma dos créditos tributários aproveitáveis identificados (PIS/COFINS/ICMS/CIAP/CBS) ou economia gerada por evitar DIFAL/ST/negociar desconto sugerido no parecer (se explícito em R$).
-  3) Se o parecer mostrar apenas alíquota/desconto % sem valor em R$, mantenha estimatedSavingsBrl: 0 e preencha estimatedSavingsPct se explícito.`;
+  3) Em supplierQuotes, liste cada produto/serviço cotado para cada fornecedor com CNPJ (quando disponível na lista ou texto), preço bruto e custo efetivo líquido após impostos.`;
 
     const prompt = `SOLICITAÇÃO:
-${requestSummary}
+${requestSummary}${knownBlock}
 
 PARECER GERADO PELA AMONET:
-${responseText.slice(0, 9000)}
+${responseText.slice(0, 9500)}
 
 Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
 {
@@ -127,7 +148,20 @@ Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
   "estimatedSavingsPct": 0 ou null,
   "savingsType": "comparativo_fornecedor | aproveitamento_credito | evitacao_difal_st | adequacao_regime | orientacao_preventiva",
   "savingsRationale": "Resumo objetivo em 1 frase da origem da economia ou orientação",
-  "recommendedAction": "Recomendação principal em 1 frase curta"
+  "recommendedAction": "Recomendação principal em 1 frase curta",
+  "supplierQuotes": [
+    {
+      "cnpj": "14 dígitos ou null",
+      "supplierName": "Nome do fornecedor",
+      "itemDescription": "Produto ou serviço cotado",
+      "ncm": "NCM se citado ou null",
+      "unitLabel": "un | m | mes | lote",
+      "grossUnitPriceBrl": 0 ou null,
+      "grossTotalPriceBrl": 0 ou null,
+      "effectiveUnitCostBrl": 0 ou null,
+      "effectiveTotalCostBrl": 0 ou null
+    }
+  ]
 }`;
 
     const res = await runGeminiInteraction({
@@ -137,11 +171,11 @@ Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
       prompt,
       enableGoogleSearch: false,
       thinkingLevel: 'low',
-      label: 'Extração Métricas Poder de Economia',
+      label: 'Extração Métricas & Cotações de Fornecedores',
     });
 
     const parsed = parseJsonObjectFromModel(res.text);
-    if (!parsed) return null;
+    if (!parsed) return { metrics: null, supplierQuotes: [] };
 
     const validCategories = [
       'compra_produto',
@@ -176,7 +210,7 @@ Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
       }
     }
 
-    return {
+    const metrics: TaxFinancialMetrics = {
       category: validCategories.includes(parsed.category) ? parsed.category : 'outros',
       itemOrSubject: String(parsed.itemOrSubject || requestSummary).slice(0, 90).trim(),
       grossQuoteValueBrl: gross,
@@ -189,10 +223,38 @@ Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
       recommendedAction: String(parsed.recommendedAction || '').trim(),
       extractedAt: new Date().toISOString(),
     };
+
+    const supplierQuotes: ExtractedSupplierQuote[] = [];
+    if (Array.isArray(parsed.supplierQuotes)) {
+      for (const q of parsed.supplierQuotes) {
+        if (!q?.itemDescription) continue;
+        supplierQuotes.push({
+          cnpj: q.cnpj ? String(q.cnpj).replace(/\D/g, '') : null,
+          supplierName: q.supplierName ? String(q.supplierName).trim() : null,
+          itemDescription: String(q.itemDescription).trim(),
+          ncm: q.ncm ? String(q.ncm).trim() : null,
+          unitLabel: q.unitLabel ? String(q.unitLabel).trim() : null,
+          grossUnitPriceBrl: toSafeNumber(q.grossUnitPriceBrl),
+          grossTotalPriceBrl: toSafeNumber(q.grossTotalPriceBrl),
+          effectiveUnitCostBrl: toSafeNumber(q.effectiveUnitCostBrl),
+          effectiveTotalCostBrl: toSafeNumber(q.effectiveTotalCostBrl),
+        });
+      }
+    }
+
+    return { metrics, supplierQuotes };
   } catch (err) {
-    console.warn('[TaxEngine] Aviso ao extrair métricas de economia:', err);
-    return null;
+    console.warn('[TaxEngine] Aviso ao extrair métricas de economia e cotações:', err);
+    return { metrics: null, supplierQuotes: [] };
   }
+}
+
+export async function extractFinancialMetricsFromAnalysis(
+  requestSummary: string,
+  responseText: string
+): Promise<TaxFinancialMetrics | null> {
+  const { metrics } = await extractFinancialMetricsAndQuotes(requestSummary, responseText);
+  return metrics;
 }
 
 export async function backfillMissingFinancialMetrics(maxItems = 25): Promise<{
@@ -370,15 +432,31 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
     detectedCnpjs = await preExtractCnpjsFromVisualAttachments(input.attachments, excludeCnpjs);
   }
 
-  // 2. Consulta oficial RFB (Consulta Optante Simples Nacional / MEI / Histórico Regime Tributário / IE)
+  // 2. Consulta oficial RFB + CADASTRO AUTOMÁTICO na Base de Fornecedores da BrSuper
   const consultedSupplierProfiles: SupplierTaxProfile[] = [];
+  const newlyRegisteredSuppliers: RegisteredSupplier[] = [];
   for (const cnpj of detectedCnpjs.slice(0, 4)) {
     try {
       const profile = await supplierTaxLookup.lookupCnpj(cnpj);
       consultedSupplierProfiles.push(profile);
+      const { supplier, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
+        channel: input.channel,
+        consultedBy: input.senderName,
+        incrementConsultation: true,
+      });
+      if (isNew) {
+        newlyRegisteredSuppliers.push(supplier);
+      }
     } catch (err: any) {
       console.warn(`[TaxEngine] Aviso ao consultar CNPJ ${cnpj}:`, err?.message || err);
     }
+  }
+
+  if (consultedSupplierProfiles.length > 0) {
+    sseManager.broadcast('suppliers:updated', {
+      totalSuppliers: supplierRegistry.listSuppliers().length,
+      newlyRegisteredCount: newlyRegisteredSuppliers.length,
+    });
   }
 
   const suppliersDossierBlock =
@@ -389,6 +467,13 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
           '=== FIM DO DOSSIÊ DOS FORNECEDORES ===',
         ].join('\n\n')
       : '';
+
+  // 2.1 Benchmarking cruzado com fornecedores JÁ CADASTRADOS no ambiente (mesmo item/CNAE ou maior efetividade tributária)
+  const comparableSuppliersBlock = supplierRegistry.formatComparableSuppliersForPrompt({
+    queryText: textBlobForCnpj,
+    currentCnpjs: consultedSupplierProfiles.map((p) => p.cnpj),
+    currentCnaes: consultedSupplierProfiles.map((p) => p.mainCnaeCode).filter(Boolean),
+  });
 
   const systemInstruction = `Você é a **Amonet**, agente especialista sênior em **Análise de Eficiência Tributária de Fornecedores e Estruturação de Compras** para a **${company.legalName} (${company.tradeName})**, parte do **${config.organizationName}**.
 
@@ -412,8 +497,10 @@ ${internalRulesContext}
    - Com base no enquadramento oficial (Simples Nacional, MEI, Presumido ou Real) e na UF do fornecedor, SEMPRE entregue recomendações objetivas sobre:
      a) **Como adequar a condição com o fornecedor atual** (ex: percentual exato de desconto mínimo para compensar menor crédito de ICMS ou CBS/IBS; exigir destaque de crédito permitido no CSOSN 101; sugerir que o fornecedor do Simples avalie o **recolhimento regular "por fora" de CBS/IBS** previsto na LC 214/2025 para 2027+ a fim de manter competitividade B2B; solicitar declaração de optante para dispensa de retenção IRRF/CSRF em serviços; segregar produto vs serviço na NF; ajustar cláusula contratual de reequilíbrio tributário); E
      b) **Quando vale a pena trocar de fornecedor** (ex: migrar para fornecedor do **Lucro Real ou Presumido** e/ou sediado em **MG** para eliminar o DIFAL-MG em base dupla e maximizar créditos fiscais, indicando o ganho estimado em R$ e %).
-5. **Comparativo entre Fornecedores e Ponto de Equilíbrio**:
+5. **Comparativo entre Fornecedores, Oportunidades na Base Cadastrada e Ponto de Equilíbrio**:
    - Quando houver 2 ou mais cotações (na mesma mensagem ou enviadas em mensagens anteriores do grupo), apresente um comparativo direto (Preço Bruto vs Tributos Adicionais vs Créditos Aproveitáveis vs **Custo Efetivo Líquido**) e indique o **ponto de equilíbrio**.
+   - **AVISO PROATIVO DE OPORTUNIDADE (OBRIGATÓRIO):** Sempre que detectar uma oportunidade clara de maior efetividade tributária — seja entre as cotações apresentadas OU comparando com um **fornecedor já cadastrado na Base de Fornecedores da BrSuper** (fornecido no contexto abaixo) — inclua um bloco em destaque logo após o resumo com recomendação direta no formato:
+     "💡 *Oportunidade de Efetividade Tributária:* Prefira comprar no fornecedor *[Nome / CNPJ / UF / Regime]* pelo preço de *[R$ X]* (ou até o preço-alvo de *[R$ Y]*) para obter maior efetividade tributária, reduzindo o custo efetivo líquido em *[R$ Z / W%]* frente à alternativa atual."
 6. **Formato ideal para WhatsApp (executivo, escaneável e objetivo)**:
    - Use negrito (*texto*) no estilo WhatsApp, listas curtas com marcadores e valores formatados em Real (R$ 10.000,00).
    - Evite tabelas markdown largas com pipes (|) que quebram no celular — prefira blocos comparativos limpos por opção e um Resumo Executivo no topo.
@@ -423,6 +510,10 @@ ${internalRulesContext}
 
   if (suppliersDossierBlock) {
     promptParts.push(suppliersDossierBlock);
+  }
+
+  if (comparableSuppliersBlock) {
+    promptParts.push(comparableSuppliersBlock);
   }
 
   if (input.includeGroupHistory) {
@@ -477,12 +568,27 @@ ${internalRulesContext}
     formattedWhatsAppMessage += `\n\n📚 *Fontes oficiais consultadas em tempo real:*\n${topSources}`;
   }
 
+  if (newlyRegisteredSuppliers.length > 0) {
+    const regNames = newlyRegisteredSuppliers
+      .map((s) => `*${s.legalName}* (\`${s.cnpjFormatted}\` • ${s.uf} • Eficiência ${s.efficiencyRating.toUpperCase()})`)
+      .join('; ');
+    formattedWhatsAppMessage += `\n\n🏢 _Novo(s) fornecedor(es) cadastrado(s) automaticamente no ambiente da ${config.agentName}:_ ${regNames}`;
+  }
+
   const summary =
     cleanUserText.slice(0, 180) ||
     (attachmentNames ? `Análise de anexo(s): ${attachmentNames}` : 'Análise Tributária');
 
-  // Extrai métricas financeiras estruturadas (Poder de Economia) de forma automática e anti-alucinação
-  const financialMetrics = await extractFinancialMetricsFromAnalysis(summary, formattedWhatsAppMessage);
+  // Extrai métricas financeiras estruturadas (Poder de Economia) e cotações por fornecedor
+  const { metrics: financialMetrics, supplierQuotes } = await extractFinancialMetricsAndQuotes(
+    summary,
+    formattedWhatsAppMessage,
+    consultedSupplierProfiles.map((p) => ({
+      cnpj: p.cnpj,
+      legalName: p.legalName,
+      tradeName: p.tradeName,
+    }))
+  );
 
   const record = taxKnowledgeBase.recordAnalysis({
     channel: input.channel,
@@ -508,6 +614,41 @@ ${internalRulesContext}
     searchQueries: result.searchQueries,
     durationMs,
   });
+
+  // Vincular cotações extraídas ao histórico de cada fornecedor cadastrado na base
+  if (supplierQuotes.length > 0) {
+    for (const q of supplierQuotes) {
+      let targetCnpj = q.cnpj && q.cnpj.length === 14 ? q.cnpj : null;
+      if (!targetCnpj && consultedSupplierProfiles.length === 1) {
+        targetCnpj = consultedSupplierProfiles[0].cnpj;
+      } else if (!targetCnpj && q.supplierName) {
+        const normName = q.supplierName.toLowerCase();
+        const match = consultedSupplierProfiles.find(
+          (p) =>
+            p.legalName.toLowerCase().includes(normName) ||
+            (p.tradeName && p.tradeName.toLowerCase().includes(normName))
+        );
+        if (match) targetCnpj = match.cnpj;
+      }
+
+      if (targetCnpj) {
+        supplierRegistry.addQuoteToSupplier(targetCnpj, {
+          analysisId: record.id,
+          senderName: input.senderName,
+          itemDescription: q.itemDescription,
+          ncm: q.ncm || undefined,
+          unitLabel: q.unitLabel || undefined,
+          grossUnitPriceBrl: q.grossUnitPriceBrl,
+          grossTotalPriceBrl: q.grossTotalPriceBrl,
+          effectiveUnitCostBrl: q.effectiveUnitCostBrl,
+          effectiveTotalCostBrl: q.effectiveTotalCostBrl,
+        });
+      }
+    }
+    sseManager.broadcast('suppliers:updated', {
+      totalSuppliers: supplierRegistry.listSuppliers().length,
+    });
+  }
 
   if (input.includeGroupHistory) {
     taxKnowledgeBase.addGroupTurn({

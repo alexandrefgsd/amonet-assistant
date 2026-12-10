@@ -31,6 +31,7 @@ import {
 } from '../modules/taxAnalysis/taxLegislationRadar.js';
 import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
+import { supplierRegistry } from '../services/supplierRegistry.js';
 import { tenderPromptManager } from '../modules/tenders/tenderPromptManager.js';
 import {
   getActiveTendersRadar,
@@ -240,6 +241,7 @@ ${
         legislationCount: legislation.length,
         criticalLegislationCount: legislation.filter((l) => l.impact === 'critico').length,
         analysesCount: taxKnowledgeBase.listAnalyses(300).length,
+        suppliersCount: supplierRegistry.listSuppliers().length,
         activeRulesCount: rules.filter((r) => r.active).length,
         groupMemoryTurns: taxKnowledgeBase.getGroupMemory().length,
       },
@@ -484,19 +486,73 @@ ${
     });
   });
 
-  // ---- CONSULTA OPTANTE SIMPLES / REGIME TRIBUTÁRIO (CNPJ) ----
-  app.get('/api/tax/suppliers', (_req, res) => {
-    res.json({ suppliers: supplierTaxLookup.listCachedSuppliers() });
+  // ---- CONSULTA OPTANTE SIMPLES / BASE DE FORNECEDORES CADASTRADOS (CNPJ) ----
+  app.get('/api/tax/suppliers', (req, res) => {
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const efficiency = typeof req.query.efficiency === 'string' ? req.query.efficiency : undefined;
+    const regime = typeof req.query.regime === 'string' ? req.query.regime : undefined;
+    res.json({
+      suppliers: supplierRegistry.listSuppliers({ search, efficiency, regime }),
+    });
   });
 
   app.get('/api/tax/supplier/:cnpj', async (req, res) => {
     try {
       const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
       const profile = await supplierTaxLookup.lookupCnpj(req.params.cnpj, { forceRefresh });
-      res.json({ success: true, supplier: profile });
+      const { supplier: registered, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
+        channel: 'web_panel',
+        consultedBy: (req as any).user || 'Painel Web',
+        incrementConsultation: true,
+      });
+      sseManager.broadcast('suppliers:updated', {
+        totalSuppliers: supplierRegistry.listSuppliers().length,
+      });
+      res.json({ success: true, supplier: profile, registered, isNew });
     } catch (err: any) {
       res.status(400).json({ success: false, error: err?.message || String(err) });
     }
+  });
+
+  app.patch('/api/tax/suppliers/:cnpj', (req, res) => {
+    const { notes, tags } = req.body || {};
+    const updated = supplierRegistry.updateSupplierNotes(req.params.cnpj, String(notes ?? ''), tags);
+    if (!updated) return res.status(404).json({ error: 'Fornecedor não encontrado.' });
+    res.json({ success: true, supplier: updated });
+  });
+
+  app.post('/api/tax/suppliers/:cnpj/quotes', (req, res) => {
+    const {
+      itemDescription,
+      ncm,
+      unitLabel,
+      grossUnitPriceBrl,
+      grossTotalPriceBrl,
+      effectiveUnitCostBrl,
+      effectiveTotalCostBrl,
+      notes,
+    } = req.body || {};
+    if (!itemDescription || !String(itemDescription).trim()) {
+      return res.status(400).json({ error: 'Descrição do produto/serviço é obrigatória.' });
+    }
+    const updated = supplierRegistry.addQuoteToSupplier(req.params.cnpj, {
+      senderName: `${(req as any).user || 'Equipe'} (Manual)`,
+      itemDescription: String(itemDescription),
+      ncm,
+      unitLabel,
+      grossUnitPriceBrl: grossUnitPriceBrl ? Number(grossUnitPriceBrl) : null,
+      grossTotalPriceBrl: grossTotalPriceBrl ? Number(grossTotalPriceBrl) : null,
+      effectiveUnitCostBrl: effectiveUnitCostBrl ? Number(effectiveUnitCostBrl) : null,
+      effectiveTotalCostBrl: effectiveTotalCostBrl ? Number(effectiveTotalCostBrl) : null,
+      notes,
+    });
+    if (!updated) return res.status(404).json({ error: 'Fornecedor não encontrado.' });
+    res.json({ success: true, supplier: updated });
+  });
+
+  app.delete('/api/tax/suppliers/:cnpj', (req, res) => {
+    const ok = supplierRegistry.deleteSupplier(req.params.cnpj);
+    res.json({ success: ok });
   });
 
   // ---- BASE DE LEGISLAÇÃO ----

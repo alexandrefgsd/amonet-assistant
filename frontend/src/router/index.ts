@@ -21,6 +21,11 @@ const router = createRouter({
       component: () => import('../views/TaxAnalysisView.vue'),
     },
     {
+      path: '/suppliers',
+      name: 'suppliers',
+      component: () => import('../views/SuppliersView.vue'),
+    },
+    {
       path: '/tax-radar',
       name: 'tax-radar',
       component: () => import('../views/TaxRadarView.vue'),

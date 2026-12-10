@@ -15,6 +15,7 @@ import {
 } from './taxAnalysisEngine.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
+import { supplierRegistry } from '../../services/supplierRegistry.js';
 
 interface TaxGroupState {
   welcomeSent: boolean;
@@ -108,7 +109,8 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `🚀 *Como usar:*\n` +
     `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
     `🛠️ *Comandos úteis:*\n` +
-    `• *#optante <CNPJ>* (ou *#cnpj <CNPJ>*) — Consulta oficial do regime tributário do fornecedor (Simples Nacional, MEI, Lucro Real/Presumido, UF, IE) e parecer de eficiência\n` +
+    `• *#optante <CNPJ>* (ou *#cnpj <CNPJ>*) — Consulta oficial do regime tributário do fornecedor (Simples Nacional, MEI, Lucro Real/Presumido, UF, IE), cadastra automaticamente o fornecedor e compara com alternativas na base\n` +
+    `• *#fornecedores [busca]* — Lista todos os fornecedores cadastrados no ambiente com eficiência tributária e últimas cotações\n` +
     `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
     `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
     `• *#ajuda* — Exibe este guia\n` +
@@ -325,7 +327,46 @@ async function handleGroupCommand(
     await sendReaction(sock, msg, '🔎');
     try {
       const profile = await supplierTaxLookup.lookupCnpj(rawCnpj, { forceRefresh: true });
-      const report = supplierTaxLookup.formatSupplierReportForWhatsApp(profile);
+      const { supplier, isNew } = supplierRegistry.registerOrUpdateFromProfile(profile, {
+        channel: 'whatsapp_group',
+        consultedBy: senderName,
+        incrementConsultation: true,
+      });
+
+      let report = supplierTaxLookup.formatSupplierReportForWhatsApp(profile);
+      report += isNew
+        ? `\n\n🏢 *Fornecedor cadastrado automaticamente na Base da ${config.agentName}!* _(Eficiência tributária para BrSuper: ${supplier.efficiencyRating.toUpperCase()})_`
+        : `\n\n🏢 _Cadastro atualizado na Base de Fornecedores (${supplier.consultationsCount}ª consulta | Eficiência: ${supplier.efficiencyRating.toUpperCase()})._`;
+
+      // Verificar se já existem fornecedores cadastrados do mesmo ramo/CNAE com eficiência tributária superior
+      const betterMatches = supplierRegistry
+        .findComparableSuppliers({
+          queryText: `${profile.mainCnaeDescription} ${supplier.tags.join(' ')}`,
+          currentCnpjs: [profile.cnpj],
+          currentCnaes: [profile.mainCnaeCode],
+          limit: 3,
+        })
+        .filter((m) => {
+          const rank = { alta: 3, media: 2, baixa: 1, risco: 0 };
+          return rank[m.supplier.efficiencyRating] >= rank[supplier.efficiencyRating];
+        });
+
+      if (betterMatches.length > 0 && (supplier.efficiencyRating !== 'alta' || betterMatches.some((m) => m.supplier.quotes.length > 0))) {
+        const altLines = betterMatches.map((m) => {
+          const s = m.supplier;
+          const q = s.quotes[0];
+          const priceHint = q?.grossUnitPriceBrl
+            ? ` | ref. R$ ${q.grossUnitPriceBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}/${q.unitLabel || 'un'}`
+            : q?.grossTotalPriceBrl
+            ? ` | ref. R$ ${q.grossTotalPriceBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+            : '';
+          return `• *${s.legalName}* (\`${s.cnpjFormatted}\` • ${s.uf} • *${s.inferredCurrentRegime}* • Eficiência ${s.efficiencyRating.toUpperCase()}${priceHint})`;
+        });
+        report +=
+          `\n\n💡 *Oportunidade na Base de Fornecedores Cadastrados (mesmo segmento):*\n` +
+          `Considere cotar/preferir também:\n${altLines.join('\n')}`;
+      }
+
       await sendWhatsAppText(groupJid, report, { quoted: msg, sock });
       await sendReaction(sock, msg, '✅');
     } catch (err: any) {
@@ -336,6 +377,13 @@ async function handleGroupCommand(
         { quoted: msg, sock }
       );
     }
+    return true;
+  }
+
+  if (lower === '#fornecedores' || lower.startsWith('#fornecedores ')) {
+    const search = text.replace(/^#fornecedores\s*/i, '').trim();
+    const listText = supplierRegistry.formatSuppliersListForWhatsApp(search || undefined);
+    await sendWhatsAppText(groupJid, listText, { quoted: msg, sock });
     return true;
   }
 

@@ -1,0 +1,344 @@
+<template>
+  <div class="space-y-6 max-w-7xl mx-auto">
+    <div class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h2 class="text-2xl font-extrabold text-white">🤝 Base de Fornecedores Cadastrados</h2>
+        <p class="text-sm text-slate-400">
+          Todo novo CNPJ consultado no grupo ou no painel entra automaticamente aqui para <span class="text-emerald-300 font-semibold">benchmarking de efetividade tributária</span> da BrSuper
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button @click="loadSuppliers" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 cursor-pointer">
+          🔄 Atualizar
+        </button>
+      </div>
+    </div>
+
+    <!-- Cadastro Rápido por CNPJ -->
+    <div class="glass-panel rounded-2xl p-5 space-y-3">
+      <h3 class="font-bold text-white text-sm">➕ Cadastrar / Consultar Novo Fornecedor por CNPJ (Base Oficial RFB)</h3>
+      <div class="flex flex-wrap gap-2">
+        <input
+          v-model="newCnpj"
+          @keyup.enter="registerByCnpj"
+          placeholder="Digite o CNPJ (ex: 00.000.000/0001-00)"
+          class="flex-1 min-w-[240px] glass-input rounded-xl px-3.5 py-2 text-sm text-white font-mono"
+        />
+        <button
+          @click="registerByCnpj"
+          :disabled="registering"
+          class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+        >
+          {{ registering ? '⏳ Consultando RFB...' : '🔎 Consultar & Cadastrar' }}
+        </button>
+      </div>
+      <p v-if="bannerMsg" class="text-xs text-emerald-300">{{ bannerMsg }}</p>
+      <p v-if="errorMsg" class="text-xs text-rose-400">{{ errorMsg }}</p>
+    </div>
+
+    <!-- KPIs -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass-card rounded-2xl p-4">
+        <div class="text-xs text-slate-400">Fornecedores Cadastrados</div>
+        <div class="text-2xl font-extrabold text-white mt-1">{{ suppliers.length }}</div>
+        <div class="text-[11px] text-slate-500 mt-1">Base ativa para alertas cruzados</div>
+      </div>
+      <div class="glass-card rounded-2xl p-4 border border-emerald-500/30">
+        <div class="text-xs text-emerald-200">Eficiência Tributária Alta</div>
+        <div class="text-2xl font-extrabold text-emerald-400 mt-1">{{ countByEff('alta') }}</div>
+        <div class="text-[11px] text-slate-400 mt-1">MG + Lucro Real / Presumido</div>
+      </div>
+      <div class="glass-card rounded-2xl p-4 border border-amber-500/30">
+        <div class="text-xs text-amber-200">Eficiência Média</div>
+        <div class="text-2xl font-extrabold text-amber-300 mt-1">{{ countByEff('media') }}</div>
+        <div class="text-[11px] text-slate-400 mt-1">Interestadual Normal ou MG Simples</div>
+      </div>
+      <div class="glass-card rounded-2xl p-4 border border-rose-500/30">
+        <div class="text-xs text-rose-200">Baixa Eficiência / Risco</div>
+        <div class="text-2xl font-extrabold text-rose-400 mt-1">{{ countByEff('baixa') + countByEff('risco') }}</div>
+        <div class="text-[11px] text-slate-400 mt-1">Simples fora MG / MEI / Irregular</div>
+      </div>
+    </div>
+
+    <!-- Lista + Detalhe do Fornecedor -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div class="lg:col-span-5 glass-panel rounded-2xl p-4 space-y-3 max-h-[720px] flex flex-col">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <input
+            v-model="search"
+            placeholder="Buscar nome, CNPJ, UF, item..."
+            class="sm:col-span-2 glass-input rounded-xl px-3 py-1.5 text-xs text-white"
+          />
+          <select v-model="effFilter" class="glass-input rounded-lg px-2 py-1.5 text-[11px] text-white">
+            <option value="all">Todas eficiências</option>
+            <option value="alta">🟢 Alta Eficiência</option>
+            <option value="media">🟡 Média Eficiência</option>
+            <option value="baixa">🟠 Baixa Eficiência</option>
+            <option value="risco">🔴 Risco Cadastral</option>
+          </select>
+          <select v-model="regimeFilter" class="glass-input rounded-lg px-2 py-1.5 text-[11px] text-white">
+            <option value="all">Todos regimes</option>
+            <option value="lucro real">Lucro Real</option>
+            <option value="lucro presumido">Lucro Presumido</option>
+            <option value="simples">Simples Nacional</option>
+            <option value="mei">MEI</option>
+          </select>
+        </div>
+
+        <div class="flex-1 overflow-y-auto custom-scrollbar space-y-2 pr-1">
+          <div v-if="filteredSuppliers.length === 0" class="text-xs text-slate-500 py-10 text-center">
+            Nenhum fornecedor cadastrado ainda. Envie um CNPJ no grupo ou cadastre acima!
+          </div>
+
+          <button
+            v-for="s in filteredSuppliers"
+            :key="s.cnpj"
+            @click="selectSupplier(s)"
+            class="w-full text-left rounded-xl p-3 border transition cursor-pointer space-y-1.5"
+            :class="
+              selected?.cnpj === s.cnpj
+                ? 'bg-amber-500/15 border-amber-500/40'
+                : 'bg-slate-900/50 border-slate-800 hover:border-slate-700'
+            "
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-bold text-white truncate">{{ s.legalName }}</span>
+              <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase" :class="effBadge(s.efficiencyRating)">
+                {{ s.efficiencyRating }}
+              </span>
+            </div>
+            <div class="text-[11px] text-slate-400 font-mono">
+              {{ s.cnpjFormatted }} • {{ s.municipality }}/{{ s.uf }}
+            </div>
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-cyan-300 truncate">{{ s.inferredCurrentRegime }}</span>
+              <span class="text-slate-500 shrink-0">{{ s.quotes?.length || 0 }} cotação(ões)</span>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      <!-- Detalhes e Cotações do Fornecedor Selecionado -->
+      <div class="lg:col-span-7 glass-panel rounded-2xl p-5 space-y-4 min-h-[460px]">
+        <template v-if="selected">
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-800 pb-3">
+            <div>
+              <h3 class="text-lg font-extrabold text-white">{{ selected.legalName }}</h3>
+              <p class="text-xs text-slate-400 font-mono mt-0.5">
+                {{ selected.cnpjFormatted }} • {{ selected.municipality }}/{{ selected.uf }} • Situação: {{ selected.registrationStatus }}
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-bold px-2.5 py-1 rounded-full border uppercase" :class="effBadge(selected.efficiencyRating)">
+                Eficiência {{ selected.efficiencyRating }}
+              </span>
+              <button @click="deleteCurrent" class="text-xs px-2.5 py-1 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30 cursor-pointer">
+                Remover
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-xs text-slate-200">
+            <strong class="text-amber-300">Avaliação para AS Informática S.A.:</strong> {{ selected.efficiencyReason }}
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div class="glass-card rounded-xl p-3">
+              <div class="text-slate-400">Regime Identificado</div>
+              <div class="font-bold text-white mt-0.5">{{ selected.inferredCurrentRegime }}</div>
+            </div>
+            <div class="glass-card rounded-xl p-3">
+              <div class="text-slate-400">CNAE Principal</div>
+              <div class="text-slate-200 mt-0.5">{{ selected.mainCnaeCode }} — {{ selected.mainCnaeDescription }}</div>
+            </div>
+          </div>
+
+          <!-- Histórico de Cotações / Preços de Referência -->
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h4 class="font-bold text-sm text-white">🧾 Histórico de Cotações / Preços ({{ selected.quotes?.length || 0 }})</h4>
+              <button @click="showQuoteForm = !showQuoteForm" class="text-xs text-amber-400 hover:underline cursor-pointer">
+                {{ showQuoteForm ? 'Fechar formulário' : '+ Registrar Preço de Referência' }}
+              </button>
+            </div>
+
+            <div v-if="showQuoteForm" class="glass-card rounded-xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <input v-model="quoteForm.itemDescription" placeholder="Produto / Serviço (ex: ONU Wi-Fi 6)" class="sm:col-span-2 glass-input rounded-lg px-2.5 py-1.5 text-white" />
+              <input v-model="quoteForm.unitLabel" placeholder="Unidade (un, m, mês)" class="glass-input rounded-lg px-2.5 py-1.5 text-white" />
+              <input v-model.number="quoteForm.grossUnitPriceBrl" type="number" step="0.01" placeholder="Preço Bruto Unit. R$" class="glass-input rounded-lg px-2.5 py-1.5 text-white" />
+              <input v-model.number="quoteForm.effectiveUnitCostBrl" type="number" step="0.01" placeholder="Custo Efetivo Líq. R$" class="glass-input rounded-lg px-2.5 py-1.5 text-white" />
+              <button @click="saveQuote" class="rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold py-1.5 cursor-pointer">
+                Salvar Preço
+              </button>
+            </div>
+
+            <div v-if="!selected.quotes?.length" class="text-xs text-slate-500 py-4 text-center bg-slate-900/40 rounded-xl">
+              Nenhuma cotação de preço registrada ainda — será preenchida automaticamente na próxima análise deste fornecedor.
+            </div>
+            <div v-else class="space-y-2 max-h-56 overflow-y-auto custom-scrollbar">
+              <div v-for="q in selected.quotes" :key="q.id" class="glass-card rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div class="font-bold text-white">{{ q.itemDescription }}</div>
+                  <div class="text-[11px] text-slate-400 mt-0.5">
+                    {{ new Date(q.quotedAt).toLocaleDateString('pt-BR') }} • {{ q.senderName }}
+                    <span v-if="q.ncm"> • NCM {{ q.ncm }}</span>
+                  </div>
+                </div>
+                <div class="text-right font-mono">
+                  <div v-if="q.grossUnitPriceBrl" class="text-slate-300">
+                    Bruto: R$ {{ Number(q.grossUnitPriceBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) }}/{{ q.unitLabel || 'un' }}
+                  </div>
+                  <div v-else-if="q.grossTotalPriceBrl" class="text-slate-300">
+                    Bruto: R$ {{ Number(q.grossTotalPriceBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) }}
+                  </div>
+                  <div v-if="q.effectiveUnitCostBrl" class="text-emerald-300 font-bold">
+                    Líquido: R$ {{ Number(q.effectiveUnitCostBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) }}/{{ q.unitLabel || 'un' }}
+                  </div>
+                  <div v-else-if="q.effectiveTotalCostBrl" class="text-emerald-300 font-bold">
+                    Líquido: R$ {{ Number(q.effectiveTotalCostBrl).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Observações da Equipe -->
+          <div class="space-y-2 pt-2 border-t border-slate-800">
+            <label class="block text-xs font-bold text-slate-300">📝 Observações Internas (Condições Comerciais / Prazo / Contato)</label>
+            <textarea v-model="notesInput" rows="2" class="w-full glass-input rounded-xl p-2.5 text-xs text-white"></textarea>
+            <div class="flex justify-end">
+              <button @click="saveNotes" class="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white border border-slate-700 cursor-pointer">
+                💾 Salvar Observações
+              </button>
+            </div>
+          </div>
+        </template>
+        <div v-else class="h-full flex items-center justify-center text-sm text-slate-500 py-16">
+          Selecione um fornecedor ao lado para ver a ficha fiscal, eficiência tributária e histórico de cotações.
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { apiFetch } from '../services/api';
+
+const suppliers = ref<any[]>([]);
+const selected = ref<any>(null);
+const newCnpj = ref('');
+const registering = ref(false);
+const bannerMsg = ref('');
+const errorMsg = ref('');
+
+const search = ref('');
+const effFilter = ref('all');
+const regimeFilter = ref('all');
+const notesInput = ref('');
+const showQuoteForm = ref(false);
+const quoteForm = ref({
+  itemDescription: '',
+  unitLabel: 'un',
+  grossUnitPriceBrl: null as number | null,
+  effectiveUnitCostBrl: null as number | null,
+});
+
+function countByEff(eff: string) {
+  return suppliers.value.filter((s) => s.efficiencyRating === eff).length;
+}
+
+function effBadge(eff: string) {
+  if (eff === 'alta') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+  if (eff === 'media') return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
+  if (eff === 'baixa') return 'bg-orange-500/15 text-orange-300 border-orange-500/40';
+  return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+}
+
+const filteredSuppliers = computed(() =>
+  suppliers.value.filter((s) => {
+    if (effFilter.value !== 'all' && s.efficiencyRating !== effFilter.value) return false;
+    if (regimeFilter.value !== 'all' && !(s.inferredCurrentRegime || '').toLowerCase().includes(regimeFilter.value)) return false;
+    if (search.value.trim()) {
+      const q = search.value.toLowerCase();
+      const hay = `${s.legalName} ${s.tradeName} ${s.cnpj} ${s.uf} ${s.mainCnaeDescription} ${(s.quotes || []).map((x: any) => x.itemDescription).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  })
+);
+
+function selectSupplier(s: any) {
+  selected.value = s;
+  notesInput.value = s?.notes || '';
+  showQuoteForm.value = false;
+}
+
+async function loadSuppliers() {
+  const res = await apiFetch('/api/tax/suppliers');
+  suppliers.value = res.suppliers || [];
+  if (selected.value) {
+    const updated = suppliers.value.find((s) => s.cnpj === selected.value.cnpj);
+    if (updated) selectSupplier(updated);
+    else selected.value = suppliers.value[0] || null;
+  } else if (suppliers.value.length > 0) {
+    selectSupplier(suppliers.value[0]);
+  }
+}
+
+async function registerByCnpj() {
+  const digits = newCnpj.value.replace(/\D/g, '');
+  if (digits.length !== 14) {
+    errorMsg.value = 'Informe um CNPJ válido com 14 dígitos.';
+    return;
+  }
+  registering.value = true;
+  bannerMsg.value = '';
+  errorMsg.value = '';
+  try {
+    const res = await apiFetch(`/api/tax/supplier/${digits}?refresh=true`);
+    newCnpj.value = '';
+    bannerMsg.value = res.isNew
+      ? `✅ Novo fornecedor cadastrado: ${res.registered.legalName} (Eficiência ${res.registered.efficiencyRating.toUpperCase()})!`
+      : `✅ Fornecedor atualizado: ${res.registered.legalName}.`;
+    await loadSuppliers();
+    if (res.registered) selectSupplier(res.registered);
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Erro ao consultar CNPJ.';
+  } finally {
+    registering.value = false;
+  }
+}
+
+async function saveNotes() {
+  if (!selected.value) return;
+  await apiFetch(`/api/tax/suppliers/${selected.value.cnpj}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ notes: notesInput.value }),
+  });
+  bannerMsg.value = '✅ Observações salvas!';
+  await loadSuppliers();
+}
+
+async function saveQuote() {
+  if (!selected.value || !quoteForm.value.itemDescription.trim()) return;
+  await apiFetch(`/api/tax/suppliers/${selected.value.cnpj}/quotes`, {
+    method: 'POST',
+    body: JSON.stringify(quoteForm.value),
+  });
+  quoteForm.value = { itemDescription: '', unitLabel: 'un', grossUnitPriceBrl: null, effectiveUnitCostBrl: null };
+  showQuoteForm.value = false;
+  bannerMsg.value = '✅ Preço de referência salvo no histórico do fornecedor!';
+  await loadSuppliers();
+}
+
+async function deleteCurrent() {
+  if (!selected.value) return;
+  if (!confirm(`Remover ${selected.value.legalName} da Base de Fornecedores?`)) return;
+  await apiFetch(`/api/tax/suppliers/${selected.value.cnpj}`, { method: 'DELETE' });
+  selected.value = null;
+  await loadSuppliers();
+}
+
+onMounted(loadSuppliers);
+</script>
