@@ -865,6 +865,72 @@ class SupplierTaxLookupService {
   }
 
   /**
+   * Bloco executivo automático de Check-up Cadastral e Fiscal exibido sempre que um NOVO fornecedor
+   * entra para análise ou cadastro (atuando como analista de compliance/tributário da BrSuper).
+   */
+  public formatOnboardingCheckupForWhatsApp(params: {
+    profile: SupplierTaxProfile;
+    efficiencyRating: string;
+    driveCardUrl?: string;
+  }): string {
+    const { profile, efficiencyRating, driveCardUrl } = params;
+    const regBadge =
+      profile.regularityLevel === 'REGULAR'
+        ? `🟢 *REGULAR* (${profile.regularityScore}/100)`
+        : profile.regularityLevel === 'ATENCAO'
+        ? `🟡 *ATENÇÃO* (${profile.regularityScore}/100)`
+        : `🔴 *IRREGULAR* (${profile.regularityScore}/100)`;
+
+    const effBadge =
+      efficiencyRating === 'alta'
+        ? '🟢 ALTA'
+        : efficiencyRating === 'media'
+        ? '🟡 MÉDIA'
+        : efficiencyRating === 'baixa'
+        ? '🟠 BAIXA'
+        : '🔴 RISCO';
+
+    const ieSummary =
+      profile.stateRegistrations.length > 0
+        ? profile.stateRegistrations
+            .map((r) => `${r.uf} ${r.number} (${r.enabled ? 'Habilitada' : r.status || 'Inativa'})`)
+            .join(', ')
+        : 'Não retornada nas bases abertas';
+
+    const qsaSummary =
+      profile.partnersQsa.length > 0
+        ? profile.partnersQsa
+            .slice(0, 3)
+            .map((p) => p.name)
+            .join(', ') + (profile.partnersQsa.length > 3 ? ` (+${profile.partnersQsa.length - 3})` : '')
+        : 'Não listado';
+
+    const flaggedChecks = profile.regularityChecks.filter((c) => c.status !== 'ok');
+    const checksLine =
+      flaggedChecks.length > 0
+        ? flaggedChecks
+            .map((c) => `   ${c.status === 'critico' ? '🚨' : '⚠️'} *${c.label}:* ${c.detail}`)
+            .join('\n')
+        : '   ✅ _Nenhum apontamento impeditivo identificado nos 7 critérios de regularidade RFB._';
+
+    return [
+      `🛡️ *CHECK-UP DE NOVO FORNECEDOR (ANALISTA ${config.agentName.toUpperCase()})*`,
+      `🏢 *${profile.legalName}* (\`${profile.cnpjFormatted}\` • ${profile.municipality}/${profile.uf})`,
+      `• *Regularidade RFB:* ${regBadge} | *Situação:* *${profile.registrationStatus}*${
+        profile.openingDate ? ` | *Abertura:* ${profile.openingDate}` : ''
+      }`,
+      `• *Regime / Optante:* *${profile.inferredCurrentRegime}* | *Eficiência BrSuper:* ${effBadge}`,
+      `• *Capital Social:* R$ ${profile.shareCapital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} | *Porte:* ${profile.companySize || 'N/D'}`,
+      `• *CNAE Principal:* ${profile.mainCnaeCode} — ${profile.mainCnaeDescription}`,
+      `• *Inscrição Estadual:* ${ieSummary} | *QSA:* ${qsaSummary}`,
+      `• *Apontamentos do Check-up:*\n${checksLine}`,
+      driveCardUrl
+        ? `• *Comprovante CNPJ arquivado no Drive:* ${driveCardUrl}`
+        : `• *Espelho Cartão CNPJ:* disponível na aba Fornecedores do Painel Web`,
+    ].join('\n');
+  }
+
+  /**
    * Gera HTML imprimível (Ctrl+P -> PDF) no formato de Comprovante de Inscrição e Situação Cadastral (Espelho RFB)
    * enriquecido com o Diagnóstico de Regularidade da Amonet
    */

@@ -3,6 +3,7 @@ import path from 'path';
 import { Readable } from 'stream';
 import { google, drive_v3 } from 'googleapis';
 import { config } from '../config/env.js';
+import { SupplierTaxProfile, supplierTaxLookup } from './supplierTaxLookup.js';
 
 export type TaxArchiveBucket = 'fornecedores_externos' | 'intercompany' | 'pareceres';
 
@@ -542,6 +543,31 @@ class AmonetGoogleDriveService {
       channel: params.channel,
       analysisId: params.analysisId,
       description: `Parecer processado pela Amonet — ${params.subject}`,
+    });
+  }
+
+  /**
+   * Emite e arquiva automaticamente o Espelho do Comprovante de Inscrição & Regularidade CNPJ
+   * na pasta de Fornecedores Externos do Google Drive sempre que um novo fornecedor é cadastrado.
+   */
+  public async archiveSupplierCnpjCard(params: {
+    profile: SupplierTaxProfile;
+    senderName: string;
+    channel: 'whatsapp_group' | 'web_panel';
+    analysisId?: string;
+  }): Promise<ArchivedTaxFileRecord> {
+    const html = supplierTaxLookup.renderPrintableCnpjCardHtml(params.profile);
+    const safeName = sanitizeFileName(params.profile.tradeName || params.profile.legalName).slice(0, 40);
+    return this.archiveFile({
+      buffer: Buffer.from(html, 'utf-8'),
+      originalFileName: `Comprovante_CNPJ_${params.profile.cnpj}_${safeName}.html`,
+      mimeType: 'text/html; charset=utf-8',
+      bucket: 'fornecedores_externos',
+      senderName: params.senderName,
+      channel: params.channel,
+      analysisId: params.analysisId,
+      prefixLabel: `Checkup_${params.profile.cnpj.slice(0, 8)}`,
+      description: `Check-up automático & Comprovante Cadastral CNPJ ${params.profile.cnpjFormatted} (${params.profile.legalName}) — Regularidade: ${params.profile.regularityLevel} (${params.profile.regularityScore}/100)`,
     });
   }
 

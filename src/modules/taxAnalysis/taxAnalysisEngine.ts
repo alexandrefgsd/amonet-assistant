@@ -65,7 +65,7 @@ async function preExtractCnpjsFromVisualAttachments(
   attachments: MultimodalAttachment[],
   excludeCnpjs: string[]
 ): Promise<string[]> {
-  const visualDocs = attachments.filter((a) => a.type === 'document' || a.type === 'image').slice(0, 2);
+  const visualDocs = attachments.filter((a) => a.type === 'document' || a.type === 'image').slice(0, 4);
   if (visualDocs.length === 0) return [];
 
   try {
@@ -483,8 +483,14 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
   ].join('\n');
 
   let detectedCnpjs = extractValidCnpjsFromText(textBlobForCnpj, excludeCnpjs);
-  if (detectedCnpjs.length === 0 && input.attachments && input.attachments.length > 0) {
-    detectedCnpjs = await preExtractCnpjsFromVisualAttachments(input.attachments, excludeCnpjs);
+  if (input.attachments && input.attachments.length > 0) {
+    const visualCnpjs = await preExtractCnpjsFromVisualAttachments(input.attachments, [
+      ...excludeCnpjs,
+      ...detectedCnpjs,
+    ]);
+    if (visualCnpjs.length > 0) {
+      detectedCnpjs = Array.from(new Set([...detectedCnpjs, ...visualCnpjs])).slice(0, 6);
+    }
   }
 
   const attachmentNameList = (input.attachmentMeta || []).map((a) => a.name);
@@ -497,15 +503,23 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
     ? 'intercompany_incorporacao'
     : 'fornecedor_externo';
 
-  // 2. Consulta oficial RFB separando estritamente Entidades do Grupo/Intercompany vs Fornecedores Externos
+  // 2. Consulta oficial RFB + Check-up Automático imediato para TODO novo fornecedor externo
   const consultedSupplierProfiles: SupplierTaxProfile[] = [];
   const externalSupplierProfiles: SupplierTaxProfile[] = [];
-  const newlyRegisteredSuppliers: RegisteredSupplier[] = [];
+  const newlyRegisteredSuppliers: Array<{
+    supplier: RegisteredSupplier;
+    profile: SupplierTaxProfile;
+    driveCardRecord?: ArchivedTaxFileRecord;
+  }> = [];
   const updatedGroupEntities: string[] = [];
 
   for (const cnpj of detectedCnpjs.slice(0, 6)) {
     try {
-      const profile = await supplierTaxLookup.lookupCnpj(cnpj);
+      const isAlreadyRegistered = Boolean(supplierRegistry.getSupplier(cnpj));
+      // Sempre força consulta ao vivo na RFB quando for um NOVO fornecedor entrando para análise/cadastro
+      const profile = await supplierTaxLookup.lookupCnpj(cnpj, {
+        forceRefresh: !isAlreadyRegistered,
+      });
       consultedSupplierProfiles.push(profile);
 
       if (isIntercompanyContext || intercompanyManager.isGroupOrIntercompanyCnpj(profile.cnpj)) {
@@ -522,7 +536,21 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
           incrementConsultation: true,
         });
         if (isNew && supplier) {
-          newlyRegisteredSuppliers.push(supplier);
+          let driveCardRecord: ArchivedTaxFileRecord | undefined;
+          try {
+            driveCardRecord = await googleDriveService.archiveSupplierCnpjCard({
+              profile,
+              senderName: input.senderName,
+              channel: input.channel,
+            });
+            if (driveCardRecord.driveWebViewLink) {
+              supplierRegistry.setCnpjCardDriveUrl(profile.cnpj, driveCardRecord.driveWebViewLink);
+              supplier.cnpjCardDriveUrl = driveCardRecord.driveWebViewLink;
+            }
+          } catch (cardErr) {
+            console.warn(`[TaxEngine] Aviso ao arquivar Comprovante CNPJ de ${profile.cnpjFormatted}:`, cardErr);
+          }
+          newlyRegisteredSuppliers.push({ supplier, profile, driveCardRecord });
         }
       }
     } catch (err: any) {
@@ -725,10 +753,19 @@ ${internalRulesContext}
   }
 
   if (!isIntercompanyContext && newlyRegisteredSuppliers.length > 0) {
-    const regNames = newlyRegisteredSuppliers
-      .map((s) => `*${s.legalName}* (\`${s.cnpjFormatted}\` • ${s.uf} • Eficiência ${s.efficiencyRating.toUpperCase()})`)
-      .join('; ');
-    formattedWhatsAppMessage += `\n\n🏢 _Novo(s) fornecedor(es) externo(s) cadastrado(s) automaticamente na Base da ${config.agentName}:_ ${regNames}`;
+    const checkupBlocks = newlyRegisteredSuppliers
+      .map(({ supplier, profile, driveCardRecord }) =>
+        supplierTaxLookup.formatOnboardingCheckupForWhatsApp({
+          profile,
+          efficiencyRating: supplier.efficiencyRating,
+          driveCardUrl: driveCardRecord?.driveWebViewLink || supplier.cnpjCardDriveUrl,
+        })
+      )
+      .join('\n\n');
+    formattedWhatsAppMessage =
+      `${checkupBlocks}\n\n` +
+      `━━━━━━━━━━━━━━━━━━━━\n\n` +
+      formattedWhatsAppMessage;
   } else if (isIntercompanyContext) {
     formattedWhatsAppMessage += `\n\n🏛️ _Contexto registrado na base de *Intercompany & Incorporações do Grupo BrSuper* (mantido separado da base de fornecedores externos)._`;
   }
@@ -790,7 +827,10 @@ ${internalRulesContext}
   });
 
   // 2.3 Arquivar também o parecer processado pela Amonet no Google Drive (03 - Pareceres Processados)
-  const allArchivedRecords: ArchivedTaxFileRecord[] = [...archivedOriginals];
+  const newCardRecords: ArchivedTaxFileRecord[] = newlyRegisteredSuppliers
+    .map((x) => x.driveCardRecord)
+    .filter((x): x is ArchivedTaxFileRecord => Boolean(x));
+  const allArchivedRecords: ArchivedTaxFileRecord[] = [...archivedOriginals, ...newCardRecords];
   try {
     const archivedReport = await googleDriveService.archiveProcessedAnalysisReport({
       analysisId: record.id,

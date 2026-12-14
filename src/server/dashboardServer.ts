@@ -517,13 +517,34 @@ ${
 
   app.get('/api/tax/supplier/:cnpj', async (req, res) => {
     try {
-      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1';
+      const existingBefore = supplierRegistry.getSupplier(req.params.cnpj);
+      const forceRefresh = req.query.refresh === 'true' || req.query.refresh === '1' || !existingBefore;
       const profile = await supplierTaxLookup.lookupCnpj(req.params.cnpj, { forceRefresh });
       const { supplier: registered, isNew, skippedAsGroupEntity } = supplierRegistry.registerOrUpdateFromProfile(profile, {
         channel: 'web_panel',
         consultedBy: (req as any).user || 'Painel Web',
         incrementConsultation: true,
       });
+
+      let cnpjCardDriveUrl = registered?.cnpjCardDriveUrl;
+      if (!skippedAsGroupEntity && registered && (isNew || forceRefresh || !cnpjCardDriveUrl)) {
+        try {
+          const cardRec = await googleDriveService.archiveSupplierCnpjCard({
+            profile,
+            senderName: `${(req as any).user || 'Painel Web'} (Check-up Automático)`,
+            channel: 'web_panel',
+          });
+          if (cardRec.driveWebViewLink) {
+            supplierRegistry.setCnpjCardDriveUrl(profile.cnpj, cardRec.driveWebViewLink);
+            registered.cnpjCardDriveUrl = cardRec.driveWebViewLink;
+            cnpjCardDriveUrl = cardRec.driveWebViewLink;
+          }
+          sseManager.broadcast('drive:updated', { cnpj: profile.cnpj });
+        } catch (cardErr) {
+          console.warn('[API:/tax/supplier] Aviso ao arquivar Comprovante CNPJ no Drive:', cardErr);
+        }
+      }
+
       sseManager.broadcast('suppliers:updated', {
         totalSuppliers: supplierRegistry.listSuppliers().length,
       });
@@ -532,6 +553,7 @@ ${
         supplier: profile,
         registered,
         isNew,
+        cnpjCardDriveUrl: cnpjCardDriveUrl || null,
         skippedAsGroupEntity: Boolean(skippedAsGroupEntity),
         intercompanyEntity: skippedAsGroupEntity ? intercompanyManager.getEntity(profile.cnpj) : null,
       });

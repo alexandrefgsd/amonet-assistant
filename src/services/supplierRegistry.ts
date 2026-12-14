@@ -3,6 +3,9 @@ import path from 'path';
 import { config } from '../config/env.js';
 import {
   SupplierTaxProfile,
+  CnpjRegularityLevel,
+  CnpjRegularityCheck,
+  PartnerQsaItem,
   supplierTaxLookup,
   cleanCnpjDigits,
   formatCnpj,
@@ -36,6 +39,17 @@ export interface RegisteredSupplier {
   registrationStatus: string;
   mainCnaeCode: string;
   mainCnaeDescription: string;
+  secondaryCnaes?: Array<{ code: string; description: string }>;
+  openingDate?: string | null;
+  shareCapital?: number;
+  legalNature?: string;
+  companySize?: string;
+  partnersQsa?: PartnerQsaItem[];
+  regularityLevel?: CnpjRegularityLevel;
+  regularityScore?: number;
+  regularityChecks?: CnpjRegularityCheck[];
+  checkupPerformedAt?: string;
+  cnpjCardDriveUrl?: string;
   simplesOptant: boolean | null;
   meiOptant: boolean | null;
   inferredCurrentRegime: SupplierTaxProfile['inferredCurrentRegime'];
@@ -252,6 +266,17 @@ class SupplierRegistryManager {
       registrationStatus: profile.registrationStatus,
       mainCnaeCode: profile.mainCnaeCode,
       mainCnaeDescription: profile.mainCnaeDescription,
+      secondaryCnaes: profile.secondaryCnaes || existing?.secondaryCnaes || [],
+      openingDate: profile.openingDate ?? existing?.openingDate ?? null,
+      shareCapital: profile.shareCapital ?? existing?.shareCapital ?? 0,
+      legalNature: profile.legalNature || existing?.legalNature || '',
+      companySize: profile.companySize || existing?.companySize || '',
+      partnersQsa: profile.partnersQsa || existing?.partnersQsa || [],
+      regularityLevel: profile.regularityLevel || existing?.regularityLevel,
+      regularityScore: profile.regularityScore ?? existing?.regularityScore,
+      regularityChecks: profile.regularityChecks || existing?.regularityChecks || [],
+      checkupPerformedAt: profile.fetchedAt || now,
+      cnpjCardDriveUrl: existing?.cnpjCardDriveUrl,
       simplesOptant: profile.simplesOptant,
       meiOptant: profile.meiOptant,
       inferredCurrentRegime: profile.inferredCurrentRegime,
@@ -332,6 +357,16 @@ class SupplierRegistryManager {
     if (Array.isArray(tags)) {
       sup.tags = tags.map((t) => t.trim()).filter(Boolean).slice(0, 15);
     }
+    this.save();
+    return sup;
+  }
+
+  public setCnpjCardDriveUrl(rawCnpj: string, driveUrl: string): RegisteredSupplier | null {
+    this.ensureLoaded();
+    const digits = cleanCnpjDigits(rawCnpj);
+    const sup = this.suppliers[digits];
+    if (!sup || !driveUrl) return null;
+    sup.cnpjCardDriveUrl = driveUrl;
     this.save();
     return sup;
   }

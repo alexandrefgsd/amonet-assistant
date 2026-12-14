@@ -389,9 +389,28 @@ async function handleGroupCommand(
         const entity = intercompanyManager.getEntity(profile.cnpj);
         report += `\n\n🏛️ *Entidade do Grupo BrSuper / Intercompany* (${entity?.role?.replace('_', ' ').toUpperCase() || 'INTERCOMPANY'}) — mantida separada da base de fornecedores externos.`;
       } else {
+        // Sempre arquivar o Comprovante CNPJ no Google Drive quando for fornecedor novo ou comando #cartao
+        let cardDriveUrl = supplier.cnpjCardDriveUrl;
+        if (isNew || lower.startsWith('#cartao ') || lower.startsWith('#cartão ') || !cardDriveUrl) {
+          try {
+            const cardRec = await googleDriveService.archiveSupplierCnpjCard({
+              profile,
+              senderName,
+              channel: 'whatsapp_group',
+            });
+            if (cardRec.driveWebViewLink) {
+              supplierRegistry.setCnpjCardDriveUrl(profile.cnpj, cardRec.driveWebViewLink);
+              cardDriveUrl = cardRec.driveWebViewLink;
+            }
+          } catch {}
+        }
+
         report += isNew
-          ? `\n\n🏢 *Fornecedor externo cadastrado automaticamente na Base da ${config.agentName}!* _(Eficiência tributária para BrSuper: ${supplier.efficiencyRating.toUpperCase()})_`
-          : `\n\n🏢 _Cadastro atualizado na Base de Fornecedores (${supplier.consultationsCount}ª consulta | Eficiência: ${supplier.efficiencyRating.toUpperCase()})._`;
+          ? `\n\n🛡️ *Check-up de Onboarding concluído — Novo fornecedor cadastrado automaticamente na Base da ${config.agentName}!* _(Regularidade: ${profile.regularityLevel} ${profile.regularityScore}/100 | Eficiência: ${supplier.efficiencyRating.toUpperCase()})_`
+          : `\n\n🏢 _Check-up atualizado na Base de Fornecedores (${supplier.consultationsCount}ª consulta | Regularidade: ${profile.regularityLevel} ${profile.regularityScore}/100 | Eficiência: ${supplier.efficiencyRating.toUpperCase()})._`;
+        if (cardDriveUrl) {
+          report += `\n☁️ *Comprovante CNPJ salvo no Google Drive:* ${cardDriveUrl}`;
+        }
 
         // Verificar se já existem fornecedores externos cadastrados do mesmo ramo/CNAE com eficiência tributária superior
         const betterMatches = supplierRegistry

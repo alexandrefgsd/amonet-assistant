@@ -103,9 +103,18 @@
           >
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-bold text-white truncate">{{ s.legalName }}</span>
-              <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase" :class="effBadge(s.efficiencyRating)">
-                {{ s.efficiencyRating }}
-              </span>
+              <div class="flex items-center gap-1 shrink-0">
+                <span
+                  v-if="s.regularityLevel"
+                  class="text-[10px] font-bold px-1.5 py-0.5 rounded-full border"
+                  :class="regBadge(s.regularityLevel)"
+                >
+                  {{ s.regularityLevel === 'REGULAR' ? '🛡️ OK' : s.regularityLevel === 'ATENCAO' ? '⚠️ ATENÇÃO' : '🚨 IRREG' }}
+                </span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase" :class="effBadge(s.efficiencyRating)">
+                  {{ s.efficiencyRating }}
+                </span>
+              </div>
             </div>
             <div class="text-[11px] text-slate-400 font-mono">
               {{ s.cnpjFormatted }} • {{ s.municipality }}/{{ s.uf }}
@@ -129,9 +138,24 @@
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
+              <span
+                v-if="selected.regularityLevel"
+                class="text-xs font-bold px-2.5 py-1 rounded-full border"
+                :class="regBadge(selected.regularityLevel)"
+              >
+                🛡️ {{ selected.regularityLevel }} ({{ selected.regularityScore ?? '—' }}/100)
+              </span>
               <span class="text-xs font-bold px-2.5 py-1 rounded-full border uppercase" :class="effBadge(selected.efficiencyRating)">
                 Eficiência {{ selected.efficiencyRating }}
               </span>
+              <button
+                @click="refreshCheckup"
+                :disabled="refreshingCheckup"
+                class="text-xs px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 cursor-pointer font-semibold disabled:opacity-60"
+                title="Reexecutar consulta RFB ao vivo e atualizar Comprovante no Google Drive"
+              >
+                {{ refreshingCheckup ? '⏳ Consultando...' : '🔄 Check-up RFB' }}
+              </button>
               <button
                 @click="openCnpjCard(selected.cnpj)"
                 class="text-xs px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer font-semibold"
@@ -139,6 +163,15 @@
               >
                 📄 Cartão CNPJ
               </button>
+              <a
+                v-if="selected.cnpjCardDriveUrl"
+                :href="selected.cnpjCardDriveUrl"
+                target="_blank"
+                class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/35 font-semibold"
+                title="Abrir Comprovante CNPJ arquivado no Google Drive"
+              >
+                ☁️ Drive ↗
+              </a>
               <button
                 @click="moveToIntercompany"
                 class="text-xs px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 cursor-pointer"
@@ -154,6 +187,49 @@
 
           <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-3 text-xs text-slate-200">
             <strong class="text-amber-300">Avaliação para AS Informática S.A.:</strong> {{ selected.efficiencyReason }}
+          </div>
+
+          <!-- Ficha de Check-up Cadastral (Analista Amonet) -->
+          <div class="glass-card rounded-xl p-3.5 space-y-2.5 border border-emerald-500/20">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-white">🛡️ Check-up Cadastral & Compliance RFB (Analista Amonet)</div>
+              <span v-if="selected.checkupPerformedAt" class="text-[10px] text-slate-400">
+                Verificado em {{ new Date(selected.checkupPerformedAt).toLocaleString('pt-BR') }}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+              <div class="bg-slate-900/65 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400">Abertura / Porte</div>
+                <div class="font-semibold text-slate-200 mt-0.5">{{ selected.openingDate || 'N/D' }} • {{ selected.companySize || 'N/D' }}</div>
+              </div>
+              <div class="bg-slate-900/65 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400">Capital Social</div>
+                <div class="font-semibold text-slate-200 mt-0.5">
+                  {{ selected.shareCapital ? `R$ ${Number(selected.shareCapital).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}` : 'N/D' }}
+                </div>
+              </div>
+              <div class="bg-slate-900/65 rounded-lg p-2">
+                <div class="text-[10px] text-slate-400">Quadro Societário (QSA)</div>
+                <div class="font-semibold text-slate-200 mt-0.5 truncate" :title="(selected.partnersQsa || []).map((p: any) => p.name).join(', ')">
+                  {{ selected.partnersQsa?.length ? selected.partnersQsa.slice(0, 2).map((p: any) => p.name).join(', ') : 'Clique em Check-up RFB' }}
+                </div>
+              </div>
+            </div>
+
+            <div v-if="selected.regularityChecks?.length" class="space-y-1">
+              <div
+                v-for="(chk, idx) in selected.regularityChecks"
+                :key="idx"
+                class="text-[11px] bg-slate-900/70 border border-slate-800 rounded-lg px-2.5 py-1.5 text-slate-200"
+              >
+                <span>{{ chk.status === 'ok' ? '✅' : chk.status === 'atencao' ? '⚠️' : '🚨' }}</span>
+                <strong class="ml-1 text-white">{{ chk.label }}:</strong> {{ chk.detail }}
+              </div>
+            </div>
+            <div v-else class="text-[11px] text-slate-400">
+              Este fornecedor foi cadastrado antes da rotina de Check-up automático — clique em <strong>🔄 Check-up RFB</strong> acima para rodar a auditoria cadastral agora e arquivar o Comprovante no Google Drive.
+            </div>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
@@ -243,6 +319,7 @@ const suppliers = ref<any[]>([]);
 const selected = ref<any>(null);
 const newCnpj = ref('');
 const registering = ref(false);
+const refreshingCheckup = ref(false);
 const bannerMsg = ref('');
 const errorMsg = ref('');
 
@@ -266,6 +343,12 @@ function effBadge(eff: string) {
   if (eff === 'alta') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
   if (eff === 'media') return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
   if (eff === 'baixa') return 'bg-orange-500/15 text-orange-300 border-orange-500/40';
+  return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
+}
+
+function regBadge(level?: string) {
+  if (level === 'REGULAR') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40';
+  if (level === 'ATENCAO') return 'bg-amber-500/15 text-amber-300 border-amber-500/40';
   return 'bg-rose-500/15 text-rose-300 border-rose-500/40';
 }
 
@@ -353,6 +436,25 @@ async function saveQuote() {
 function openCnpjCard(cnpj: string) {
   const token = getStoredToken();
   window.open(`/api/tax/cnpj-card/${cnpj}?token=${encodeURIComponent(token)}`, '_blank');
+}
+
+async function refreshCheckup() {
+  if (!selected.value) return;
+  refreshingCheckup.value = true;
+  bannerMsg.value = '';
+  errorMsg.value = '';
+  try {
+    const res = await apiFetch(`/api/tax/supplier/${selected.value.cnpj}?refresh=true`);
+    bannerMsg.value = res.cnpjCardDriveUrl
+      ? `🛡️ Check-up RFB atualizado (${res.supplier.regularityLevel} ${res.supplier.regularityScore}/100) e Comprovante CNPJ arquivado no Google Drive!`
+      : `🛡️ Check-up RFB atualizado (${res.supplier.regularityLevel} ${res.supplier.regularityScore}/100)!`;
+    await loadSuppliers();
+    if (res.registered) selectSupplier(res.registered);
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Erro ao executar check-up RFB.';
+  } finally {
+    refreshingCheckup.value = false;
+  }
 }
 
 async function moveToIntercompany() {
