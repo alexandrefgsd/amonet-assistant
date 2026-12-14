@@ -4,6 +4,7 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
+  GroupMetadata,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
   WASocket,
@@ -41,6 +42,22 @@ let cachedWaVersionAt = 0;
 let connectionStatus: 'disconnected' | 'qr_pending' | 'connecting' | 'connected' = 'disconnected';
 let connectedUser: { id: string; name?: string } | null = null;
 const processedMessageIds = new Set<string>();
+const groupMetadataCache = new Map<string, { data: GroupMetadata; ts: number }>();
+const GROUP_META_TTL_MS = 10 * 60 * 1000; // 10 minutos — evita rate-overlimit (429) em envios em lote
+
+function getCachedGroupMeta(jid: string): GroupMetadata | undefined {
+  const entry = groupMetadataCache.get(jid);
+  if (!entry) return undefined;
+  if (Date.now() - entry.ts > GROUP_META_TTL_MS) {
+    groupMetadataCache.delete(jid);
+    return undefined;
+  }
+  return entry.data;
+}
+
+function setCachedGroupMeta(jid: string, meta: GroupMetadata): void {
+  groupMetadataCache.set(jid, { data: meta, ts: Date.now() });
+}
 
 function markProcessedMessageId(id?: string | null): boolean {
   if (!id) return false;
@@ -148,8 +165,14 @@ function scheduleReconnect(delayMs: number, forceVersionRefresh = false): void {
 async function resolveGroupNameFromSock(sock: WASocket, groupJid: string): Promise<string> {
   const cached = chatStore.getChatName(groupJid);
   if (cached) return cached;
+  const metaCached = getCachedGroupMeta(groupJid);
+  if (metaCached?.subject) {
+    chatStore.upsertChat({ id: groupJid, name: metaCached.subject });
+    return metaCached.subject;
+  }
   try {
     const meta = await sock.groupMetadata(groupJid);
+    if (meta) setCachedGroupMeta(groupJid, meta);
     if (meta?.subject) {
       chatStore.upsertChat({ id: groupJid, name: meta.subject });
       return meta.subject;
@@ -269,6 +292,7 @@ export async function startWhatsAppClient(): Promise<WASocket> {
       keepAliveIntervalMs: 25000,
       defaultQueryTimeoutMs: 60000,
       retryRequestDelayMs: 500,
+      cachedGroupMetadata: async (jid: string) => getCachedGroupMeta(jid),
     });
 
     setActiveSocket(sock);
@@ -290,10 +314,17 @@ export async function startWhatsAppClient(): Promise<WASocket> {
 
     sock.ev.on('groups.update', (updates) => {
       for (const upd of updates) {
-        if (upd.id && (upd as any).subject) {
-          chatStore.upsertChat({ id: upd.id, name: (upd as any).subject });
+        if (upd.id) {
+          groupMetadataCache.delete(upd.id);
+          if ((upd as any).subject) {
+            chatStore.upsertChat({ id: upd.id, name: (upd as any).subject });
+          }
         }
       }
+    });
+
+    sock.ev.on('group-participants.update', (upd) => {
+      if (upd?.id) groupMetadataCache.delete(upd.id);
     });
 
     sock.ev.on('connection.update', async (update) => {
@@ -358,7 +389,19 @@ export async function startWhatsAppClient(): Promise<WASocket> {
           await sock.sendPresenceUpdate('unavailable');
         } catch {}
 
-        // Localizar automaticamente o grupo "Amonet no AnaliseTributoFornecedor"
+        // Localizar automaticamente o grupo "Amonet no AnaliseTributoFornecedor" e pré-aquecer cache de metadados
+        sock
+          .groupFetchAllParticipating()
+          .then((allGroups) => {
+            for (const [gJid, meta] of Object.entries(allGroups || {})) {
+              if (meta) {
+                setCachedGroupMeta(gJid, meta);
+                if (meta.subject) chatStore.upsertChat({ id: gJid, name: meta.subject });
+              }
+            }
+          })
+          .catch(() => {});
+
         resolveTaxAnalysisGroupJid(sock)
           .then(async (groupJid) => {
             if (groupJid) {

@@ -2,6 +2,7 @@ import { config } from '../../config/env.js';
 import {
   runGeminiInteraction,
   MultimodalAttachment,
+  safeTruncate,
 } from '../../ai/geminiClient.js';
 import { companyProfileManager } from '../../services/companyProfileManager.js';
 import {
@@ -146,7 +147,7 @@ REGRAS ANTI-ALUCINAÇÃO:
 ${requestSummary}${knownBlock}
 
 PARECER GERADO PELA AMONET:
-${responseText.slice(0, 9500)}
+${safeTruncate(responseText, 9500)}
 
 Retorne ESTRITAMENTE um objeto JSON válido (sem texto extra):
 {
@@ -642,7 +643,7 @@ ${internalRulesContext}
         .slice(-10)
         .map((h) => {
           const att = h.attachmentNames?.length ? ` [Anexos: ${h.attachmentNames.join(', ')}]` : '';
-          return `[${h.role === 'amonet' ? 'Amonet' : h.senderName}]${att}: ${h.text.slice(0, 1200)}`;
+          return `[${h.role === 'amonet' ? 'Amonet' : h.senderName}]${att}: ${safeTruncate(h.text || '', 1200)}`;
         })
         .join('\n\n');
       promptParts.push(`=== CONTEXTO RECENTE DA CONVERSA NO GRUPO ===\n${formattedHistory}\n=== FIM DO CONTEXTO RECENTE ===`);
@@ -652,7 +653,7 @@ ${internalRulesContext}
   if (input.extractedTextFiles && input.extractedTextFiles.length > 0) {
     for (const tf of input.extractedTextFiles) {
       promptParts.push(
-        `=== CONTEÚDO DO ARQUIVO ANEXADO (${tf.name}) ===\n${tf.content.slice(0, 25000)}\n=== FIM DO ARQUIVO ===`
+        `=== CONTEÚDO DO ARQUIVO ANEXADO (${tf.name}) ===\n${safeTruncate(tf.content || '', 25000)}\n=== FIM DO ARQUIVO ===`
       );
     }
   }
@@ -930,13 +931,13 @@ ${internalRulesContext}
     taxKnowledgeBase.addGroupTurn({
       role: 'user',
       senderName: input.senderName,
-      text: cleanUserText || `[Enviou anexo: ${attachmentNames}]`,
+      text: safeTruncate(cleanUserText || `[Enviou anexo: ${attachmentNames}]`, 2200),
       attachmentNames: (input.attachmentMeta || []).map((a) => a.name),
     });
     taxKnowledgeBase.addGroupTurn({
       role: 'amonet',
       senderName: config.agentName,
-      text: formattedWhatsAppMessage.slice(0, 2200),
+      text: safeTruncate(formattedWhatsAppMessage, 2200),
     });
   }
 

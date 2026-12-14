@@ -130,8 +130,43 @@ function extractOutputText(interaction: any): string {
   return textParts.join('\n').trim();
 }
 
+/**
+ * Remove lone UTF-16 surrogates (ex: causados por .slice() no meio de um emoji) e caracteres de controle inválidos
+ * para garantir que JSON.stringify nunca produza payload rejeitado pela API do Google (400 Invalid JSON payload).
+ */
+export function sanitizeUtf16ForJson(input: string): string {
+  if (!input) return '';
+  let out =
+    typeof (input as any).toWellFormed === 'function'
+      ? (input as any).toWellFormed()
+      : input.replace(
+          /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:[^\uD800-\uDBFF]|^)[\uDC00-\uDFFF]/g,
+          (m) => (m.length === 2 ? m[0] : '')
+        );
+  // Remove caracteres de controle C0 inválidos em JSON/texto (mantém \t, \n, \r)
+  out = out.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFD]/g, '');
+  return out;
+}
+
+/**
+ * Corta string respeitando pares surrogate UTF-16 (nunca corta um emoji ao meio).
+ */
+export function safeTruncate(input: string, maxUnits: number): string {
+  if (!input) return '';
+  if (input.length <= maxUnits) return sanitizeUtf16ForJson(input);
+  let cut = maxUnits;
+  const lastCode = input.charCodeAt(cut - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    cut -= 1;
+  }
+  return sanitizeUtf16ForJson(input.slice(0, cut));
+}
+
 export async function runGeminiInteraction(options: GeminiRunOptions): Promise<GeminiRunResult> {
   const ai = getClient();
+
+  const safeSystemInstruction = sanitizeUtf16ForJson(options.systemInstruction || '');
+  const safePrompt = sanitizeUtf16ForJson(options.prompt || '');
 
   const candidateModels = [
     options.model || config.geminiModel,
@@ -152,7 +187,7 @@ export async function runGeminiInteraction(options: GeminiRunOptions): Promise<G
   }
   inputBlocks.push({
     type: 'text',
-    text: options.prompt,
+    text: safePrompt,
   });
 
   const tools = options.enableGoogleSearch ? [{ type: 'google_search' }] : undefined;
@@ -167,8 +202,8 @@ export async function runGeminiInteraction(options: GeminiRunOptions): Promise<G
 
       const requestPayload: any = {
         model,
-        system_instruction: options.systemInstruction,
-        input: inputBlocks.length === 1 && inputBlocks[0].type === 'text' ? options.prompt : inputBlocks,
+        system_instruction: safeSystemInstruction,
+        input: inputBlocks.length === 1 && inputBlocks[0].type === 'text' ? safePrompt : inputBlocks,
         store: false,
         generation_config: {
           thinking_level: thinkingLevel,
