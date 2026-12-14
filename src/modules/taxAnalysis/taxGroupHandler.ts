@@ -12,11 +12,13 @@ import {
   runTaxSupplierAnalysis,
   generateExecutiveSavingsReport,
   formatAnalysesHistoryForWhatsApp,
+  RawUploadedFile,
 } from './taxAnalysisEngine.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../../services/supplierRegistry.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
+import { googleDriveService } from '../../services/googleDriveService.js';
 
 interface TaxGroupState {
   welcomeSent: boolean;
@@ -115,6 +117,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `• *#intercompany* (ou *#incorporacoes*) — Mostra o mapa das empresas do Grupo BrSuper / Incorporadas e aprendizados societários\n` +
     `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
     `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
+    `• *#drive* — Exibe o link e status da pasta da Amonet no Google Drive (todos os arquivos e pareceres são arquivados automaticamente)\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -159,20 +162,23 @@ async function extractMediaFromMessage(
   attachments: MultimodalAttachment[];
   attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }>;
   extractedTextFiles: Array<{ name: string; content: string }>;
+  rawFiles: RawUploadedFile[];
 }> {
   const m = unwrapMessageContent(msg.message);
   const attachments: MultimodalAttachment[] = [];
   const attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }> = [];
   const extractedTextFiles: Array<{ name: string; content: string }> = [];
+  const rawFiles: RawUploadedFile[] = [];
 
-  if (!m) return { attachments, attachmentMeta, extractedTextFiles };
+  if (!m) return { attachments, attachmentMeta, extractedTextFiles, rawFiles };
 
   const hasImage = Boolean(m.imageMessage);
   const hasDoc = Boolean(m.documentMessage);
   const hasAudio = Boolean(m.audioMessage);
+  const hasVideo = Boolean(m.videoMessage);
 
-  if (!hasImage && !hasDoc && !hasAudio) {
-    return { attachments, attachmentMeta, extractedTextFiles };
+  if (!hasImage && !hasDoc && !hasAudio && !hasVideo) {
+    return { attachments, attachmentMeta, extractedTextFiles, rawFiles };
   }
 
   try {
@@ -184,32 +190,41 @@ async function extractMediaFromMessage(
     )) as Buffer;
 
     if (!buffer || buffer.length === 0) {
-      return { attachments, attachmentMeta, extractedTextFiles };
+      return { attachments, attachmentMeta, extractedTextFiles, rawFiles };
     }
 
     if (buffer.length > MAX_ATTACHMENT_BYTES) {
       console.warn(`[TaxGroup] Anexo ignorado por exceder 18MB (${buffer.length} bytes).`);
-      return { attachments, attachmentMeta, extractedTextFiles };
+      return { attachments, attachmentMeta, extractedTextFiles, rawFiles };
     }
 
     if (hasImage) {
       const mimeType = m.imageMessage.mimetype || 'image/jpeg';
-      const name = `imagem_${Date.now()}.${mimeType.includes('png') ? 'png' : 'jpg'}`;
+      const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
+      const name = `imagem_${Date.now()}.${ext}`;
       attachments.push({ type: 'image', mimeType, base64Data: buffer.toString('base64'), fileName: name });
       attachmentMeta.push({ name, mimeType, sizeBytes: buffer.length });
+      rawFiles.push({ name, mimeType, buffer });
     } else if (hasAudio) {
       const mimeType = m.audioMessage.mimetype || 'audio/ogg';
       const name = `audio_${Date.now()}.ogg`;
       attachments.push({ type: 'audio', mimeType, base64Data: buffer.toString('base64'), fileName: name });
       attachmentMeta.push({ name, mimeType, sizeBytes: buffer.length });
+      rawFiles.push({ name, mimeType, buffer });
+    } else if (hasVideo) {
+      const mimeType = m.videoMessage.mimetype || 'video/mp4';
+      const name = `video_${Date.now()}.mp4`;
+      attachmentMeta.push({ name, mimeType, sizeBytes: buffer.length });
+      rawFiles.push({ name, mimeType, buffer });
     } else if (hasDoc) {
       const mimeType = (m.documentMessage.mimetype || 'application/octet-stream').toLowerCase();
       const fileName = m.documentMessage.fileName || `documento_${Date.now()}`;
       const lowerName = fileName.toLowerCase();
 
       attachmentMeta.push({ name: fileName, mimeType, sizeBytes: buffer.length });
+      rawFiles.push({ name: fileName, mimeType, buffer });
 
-      // Arquivos textuais estruturados (XML NF-e/NFS-e, CSV, TXT, JSON) são injetados diretamente no prompt
+      // Arquivos textuais estruturados (XML NF-e/NFS-e, CSV, TXT, JSON, HTML, MD) são injetados diretamente no prompt
       if (
         mimeType.includes('xml') ||
         mimeType.includes('csv') ||
@@ -218,7 +233,9 @@ async function extractMediaFromMessage(
         lowerName.endsWith('.xml') ||
         lowerName.endsWith('.csv') ||
         lowerName.endsWith('.txt') ||
-        lowerName.endsWith('.json')
+        lowerName.endsWith('.json') ||
+        lowerName.endsWith('.md') ||
+        lowerName.endsWith('.html')
       ) {
         extractedTextFiles.push({
           name: fileName,
@@ -226,21 +243,25 @@ async function extractMediaFromMessage(
         });
       } else if (mimeType.startsWith('image/')) {
         attachments.push({ type: 'image', mimeType, base64Data: buffer.toString('base64'), fileName });
-      } else {
-        // PDF e demais documentos suportados nativamente pelo Gemini Interactions API
+      } else if (mimeType.startsWith('audio/')) {
+        attachments.push({ type: 'audio', mimeType, base64Data: buffer.toString('base64'), fileName });
+      } else if (mimeType === 'application/pdf' || lowerName.endsWith('.pdf')) {
         attachments.push({
           type: 'document',
-          mimeType: mimeType === 'application/octet-stream' && lowerName.endsWith('.pdf') ? 'application/pdf' : mimeType,
+          mimeType: 'application/pdf',
           base64Data: buffer.toString('base64'),
           fileName,
         });
+      } else {
+        // Outros formatos (XLSX, DOCX, ZIP, etc.) permanecem em rawFiles para arquivamento garantido no Google Drive
+        console.log(`[TaxGroup] 📎 Documento não-nativo Gemini (${fileName} / ${mimeType}) preservado em rawFiles para Google Drive.`);
       }
     }
   } catch (err) {
     console.error('[TaxGroup] Erro ao baixar mídia da mensagem do WhatsApp:', err);
   }
 
-  return { attachments, attachmentMeta, extractedTextFiles };
+  return { attachments, attachmentMeta, extractedTextFiles, rawFiles };
 }
 
 async function handleGroupCommand(
@@ -275,6 +296,7 @@ async function handleGroupCommand(
     const analysesCount = taxKnowledgeBase.listAnalyses(300).length;
     const radarCfg = getTaxRadarConfig();
     const company = companyProfileManager.getDefaultProfile();
+    const driveSt = await googleDriveService.getStatus();
 
     const statusMsg =
       `📊 *Status da ${config.agentName} — Análise Tributária*\n\n` +
@@ -283,10 +305,31 @@ async function handleGroupCommand(
       `• *Normas na Base:* ${kbCount} item(ns)\n` +
       `• *Regras Internas BrSuper:* ${rulesCount} ativa(s)\n` +
       `• *Análises Realizadas:* ${analysesCount}\n` +
+      `• *Google Drive:* ${driveSt.isConnected ? '✅ Conectado' : '⚠️ Pendente'} (${driveSt.stats.syncedCount} sincronizado(s) | ${driveSt.stats.pendingCount + driveSt.stats.failedCount} na fila)\n` +
+      `• *Pasta Drive:* ${driveSt.taxFolderUrl}\n` +
       `• *Último Radar Tributário:* ${radarCfg.lastRunAt ? new Date(radarCfg.lastRunAt).toLocaleString('pt-BR', { timeZone: config.timezone }) : 'Ainda não executado'}\n` +
       `• *Resumo Radar:* ${radarCfg.lastRunSummary || 'Aguardando primeira varredura'}`;
 
     await sendWhatsAppText(groupJid, statusMsg, { quoted: msg, sock });
+    return true;
+  }
+
+  if (lower === '#drive' || lower === '#arquivos') {
+    const syncRes = await googleDriveService.syncPendingFiles();
+    const st = await googleDriveService.getStatus();
+    const driveMsg =
+      `☁️ *Repositório Google Drive — ${config.agentName} (${config.organizationName})*\n\n` +
+      `• *Pasta Principal:* ${st.taxFolderUrl}\n` +
+      `• *Pasta Raiz Amonet:* ${st.amonetFolderUrl}\n` +
+      `• *Status:* ${st.isConnected ? '✅ Conectado' : '⚠️ Desconectado'} (${st.authType.toUpperCase()})\n` +
+      `• *Arquivos Sincronizados:* ${st.stats.syncedCount} | *Em fila/falha:* ${st.stats.pendingCount + st.stats.failedCount}\n` +
+      (syncRes.synced > 0 ? `• *Sincronizados agora:* ${syncRes.synced} arquivo(s)\n` : '') +
+      (st.lastError ? `• *Aviso:* ${st.lastError}\n` : '') +
+      `\n📁 *Organização automática:*\n` +
+      `• \`01 - Fornecedores Externos / AAAA-MM\` — PDFs, XMLs, fotos, planilhas e áudios\n` +
+      `• \`02 - Intercompany e Incorporacoes / AAAA-MM\` — Documentos societários do grupo\n` +
+      `• \`03 - Pareceres Processados / AAAA-MM\` — Relatórios tributários gerados pela Amonet`;
+    await sendWhatsAppText(groupJid, driveMsg, { quoted: msg, sock });
     return true;
   }
 
@@ -480,7 +523,10 @@ export async function processTaxGroupMessage(
   const text = extractTextFromMessage(msg);
   const unwrapped = unwrapMessageContent(msg.message);
   const hasSupportedMedia = Boolean(
-    unwrapped?.imageMessage || unwrapped?.documentMessage || unwrapped?.audioMessage
+    unwrapped?.imageMessage ||
+      unwrapped?.documentMessage ||
+      unwrapped?.audioMessage ||
+      unwrapped?.videoMessage
   );
 
   // Ignorar mensagens de sistema/reação/sticker sem texto nem documento
@@ -548,6 +594,7 @@ export async function processTaxGroupMessage(
       attachments: media.attachments,
       attachmentMeta: media.attachmentMeta,
       extractedTextFiles: media.extractedTextFiles,
+      rawFiles: media.rawFiles,
       includeGroupHistory: true,
     });
 

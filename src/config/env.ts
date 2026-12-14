@@ -39,4 +39,12 @@ export const config = {
   tenderGroupName: process.env.TENDER_GROUP_NAME || 'Alertas Licitação Provedores',
   tenderReportHour: parseInt(process.env.TENDER_REPORT_HOUR || '7', 10),
   tenderReportMinute: parseInt(process.env.TENDER_REPORT_MINUTE || '30', 10),
+
+  // Google Drive (mesma conta usada pela Cora — pasta Thor - Assistente / Amonet - BrSuper)
+  googleDriveThorRootId: process.env.GOOGLE_DRIVE_THOR_ROOT_ID || '1h0mqbspopaN_G8ScmcFBxckIELZ5cWGc',
+  googleDriveAmonetFolderId: process.env.GOOGLE_DRIVE_AMONET_FOLDER_ID || '1bvfoKYPlmWINOiwKNxnNNg2hUm_oUJlL',
+  googleDriveTaxFolderId: process.env.GOOGLE_DRIVE_TAX_FOLDER_ID || '1u53_Wk0JCCNUz5yLtmSjAAZD-zEPRZOm',
+  googleDriveTaxExtFolderId: process.env.GOOGLE_DRIVE_TAX_EXT_FOLDER_ID || '1ZumQtHGNB39kW56Pw357DEua9Uedx4uA',
+  googleDriveTaxIcFolderId: process.env.GOOGLE_DRIVE_TAX_IC_FOLDER_ID || '1wusOWyZ_tu1tpL-wZa7SMRnPCF_P0FZF',
+  googleDriveTaxReportsFolderId: process.env.GOOGLE_DRIVE_TAX_REPORTS_FOLDER_ID || '1JCIoN9Y-HSo6HxKltgK2Xcy2O4zYxPSJ',
 };

@@ -22,7 +22,9 @@ import {
   runTaxSupplierAnalysis,
   generateExecutiveSavingsReport,
   backfillMissingFinancialMetrics,
+  RawUploadedFile,
 } from '../modules/taxAnalysis/taxAnalysisEngine.js';
+import { googleDriveService } from '../services/googleDriveService.js';
 import {
   getTaxRadarConfig,
   updateTaxRadarConfig,
@@ -360,6 +362,7 @@ ${
       const attachments: MultimodalAttachment[] = [];
       const attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes: number }> = [];
       const extractedTextFiles: Array<{ name: string; content: string }> = [];
+      const rawFiles: RawUploadedFile[] = [];
 
       if (Array.isArray(files)) {
         for (const f of files) {
@@ -368,6 +371,7 @@ ${
           const lowerName = String(f.name).toLowerCase();
           const buf = Buffer.from(String(f.base64), 'base64');
           attachmentMeta.push({ name: f.name, mimeType, sizeBytes: buf.length });
+          rawFiles.push({ name: f.name, mimeType, buffer: buf });
 
           if (
             mimeType.includes('xml') ||
@@ -376,17 +380,18 @@ ${
             mimeType.includes('json') ||
             lowerName.endsWith('.xml') ||
             lowerName.endsWith('.csv') ||
-            lowerName.endsWith('.txt')
+            lowerName.endsWith('.txt') ||
+            lowerName.endsWith('.md')
           ) {
             extractedTextFiles.push({ name: f.name, content: buf.toString('utf-8') });
           } else if (mimeType.startsWith('image/')) {
             attachments.push({ type: 'image', mimeType, base64Data: f.base64, fileName: f.name });
           } else if (mimeType.startsWith('audio/')) {
             attachments.push({ type: 'audio', mimeType, base64Data: f.base64, fileName: f.name });
-          } else {
+          } else if (mimeType === 'application/pdf' || lowerName.endsWith('.pdf')) {
             attachments.push({
               type: 'document',
-              mimeType: lowerName.endsWith('.pdf') ? 'application/pdf' : mimeType,
+              mimeType: 'application/pdf',
               base64Data: f.base64,
               fileName: f.name,
             });
@@ -394,7 +399,7 @@ ${
         }
       }
 
-      if (!String(prompt || '').trim() && attachments.length === 0 && extractedTextFiles.length === 0) {
+      if (!String(prompt || '').trim() && rawFiles.length === 0) {
         return res.status(400).json({ error: 'Informe o cenário/cotação ou anexe um arquivo para análise.' });
       }
 
@@ -406,6 +411,7 @@ ${
         attachments,
         attachmentMeta,
         extractedTextFiles,
+        rawFiles,
         includeGroupHistory: false,
       });
 
@@ -849,6 +855,63 @@ ${
       });
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  // ==============================================================
+  // REPOSITÓRIO GOOGLE DRIVE (ARQUIVOS & PARECERES DE FORNECEDORES)
+  // ==============================================================
+  app.get('/api/drive/status', async (_req, res) => {
+    try {
+      const status = await googleDriveService.getStatus();
+      res.json({
+        status,
+        files: googleDriveService.listArchivedFiles(60),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/drive/sync-pending', async (_req, res) => {
+    try {
+      const syncResult = await googleDriveService.syncPendingFiles();
+      const status = await googleDriveService.getStatus();
+      sseManager.broadcast('drive:updated', { syncResult });
+      res.json({
+        success: true,
+        syncResult,
+        status,
+        files: googleDriveService.listArchivedFiles(60),
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/drive/auth-url', (_req, res) => {
+    try {
+      const authUrl = googleDriveService.getAuthUrl();
+      res.json({ success: true, authUrl });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/drive/auth-code', async (req, res) => {
+    try {
+      const code = String(req.body?.code || '').trim();
+      if (!code) return res.status(400).json({ success: false, error: 'Informe o código ou URL de retorno OAuth2.' });
+      await googleDriveService.authenticateWithCode(code);
+      const status = await googleDriveService.getStatus();
+      sseManager.broadcast('drive:updated', { authType: status.authType });
+      res.json({
+        success: true,
+        status,
+        files: googleDriveService.listArchivedFiles(60),
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
     }
   });
 

@@ -135,6 +135,138 @@
     </div>
 
     <!-- ========================================================== -->
+    <!-- REPOSITÓRIO GOOGLE DRIVE — ARQUIVAMENTO AUTOMÁTICO         -->
+    <!-- ========================================================== -->
+    <div v-if="driveStatus" class="glass-panel rounded-2xl p-4 space-y-3 border border-sky-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-start gap-2.5">
+          <div class="text-xl mt-0.5">☁️</div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="font-bold text-sm text-white">Repositório Google Drive — AnaliseTributoFornecedor</h3>
+              <span
+                class="text-[10px] font-bold px-2 py-0.5 rounded-full border"
+                :class="
+                  driveStatus.isConnected && driveStatus.authType === 'oauth2'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : driveStatus.isConnected
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                    : 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                "
+              >
+                {{
+                  driveStatus.isConnected && driveStatus.authType === 'oauth2'
+                    ? '✅ Conectado (OAuth2)'
+                    : driveStatus.isConnected
+                    ? '⚠️ Service Account (requer OAuth2 para upload)'
+                    : '⚠️ Desconectado'
+                }}
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 mt-0.5">
+              Todos os arquivos enviados no grupo e pareceres processados pela Amonet são arquivados em
+              <span class="text-sky-300">Thor - Assistente / Amonet - BrSuper / AnaliseTributoFornecedor</span>
+              — {{ driveStatus.stats?.syncedCount ?? 0 }} sincronizado(s) • {{ (driveStatus.stats?.pendingCount ?? 0) + (driveStatus.stats?.failedCount ?? 0) }} na fila
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <a
+            :href="driveStatus.taxFolderUrl"
+            target="_blank"
+            class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 text-xs font-bold"
+          >
+            📂 Abrir Pasta no Drive ↗
+          </a>
+          <button
+            @click="syncDrivePending"
+            :disabled="syncingDrive"
+            class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+          >
+            {{ syncingDrive ? '⏳ Sincronizando...' : '🔄 Sincronizar' }}
+          </button>
+          <button
+            v-if="driveFiles.length > 0"
+            @click="showDriveFiles = !showDriveFiles"
+            class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold cursor-pointer"
+          >
+            {{ showDriveFiles ? 'Ocultar Arquivos' : `📁 Ver ${driveFiles.length} Arquivo(s)` }}
+          </button>
+          <button
+            v-if="driveStatus.authType !== 'oauth2' || (driveStatus.stats?.failedCount ?? 0) > 0"
+            @click="startDriveOAuth"
+            class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer"
+          >
+            🔑 Autorizar OAuth2 Drive
+          </button>
+        </div>
+      </div>
+
+      <p v-if="driveStatus.lastError" class="text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">
+        ⚠️ {{ driveStatus.lastError }}
+      </p>
+
+      <!-- Fluxo opcional de autorização OAuth2 (1 clique) -->
+      <div v-if="driveAuthUrl" class="bg-slate-900/85 border border-amber-500/30 rounded-xl p-3 space-y-2 text-xs">
+        <div class="text-amber-200 font-semibold">
+          1) Clique para autorizar sua conta Google Drive:
+          <a :href="driveAuthUrl" target="_blank" class="underline text-sky-300 ml-1">Abrir Tela de Permissão Google ↗</a>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <input
+            v-model="driveAuthCode"
+            placeholder="2) Cole aqui o código ou a URL completa de retorno (http://localhost/?code=...)"
+            class="flex-1 min-w-[260px] glass-input rounded-lg px-3 py-1.5 text-xs text-white font-mono"
+          />
+          <button
+            @click="submitDriveAuthCode"
+            :disabled="submittingDriveAuth"
+            class="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold cursor-pointer disabled:opacity-60"
+          >
+            {{ submittingDriveAuth ? '⏳ Validando...' : '✅ Concluir Conexão' }}
+          </button>
+        </div>
+        <div v-if="driveAuthMsg" class="text-emerald-300 font-semibold">{{ driveAuthMsg }}</div>
+      </div>
+
+      <!-- Lista expansível de arquivos recentes arquivados -->
+      <div v-if="showDriveFiles && driveFiles.length > 0" class="max-h-56 overflow-y-auto custom-scrollbar space-y-1.5 pt-1 border-t border-slate-800">
+        <div
+          v-for="df in driveFiles.slice(0, 25)"
+          :key="df.id"
+          class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/65 border border-slate-800 rounded-lg px-3 py-2 text-xs"
+        >
+          <div class="min-w-0">
+            <div class="font-semibold text-slate-200 truncate">
+              {{ df.bucket === 'pareceres' ? '📄' : df.bucket === 'intercompany' ? '🏛️' : '📎' }} {{ df.savedFileName }}
+            </div>
+            <div class="text-[10px] text-slate-400">
+              {{ df.bucket }} / {{ df.yearMonth }} • {{ df.senderName }} • {{ (df.sizeBytes / 1024).toFixed(1) }} KB
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a
+              v-if="df.driveWebViewLink"
+              :href="df.driveWebViewLink"
+              target="_blank"
+              class="text-[11px] font-bold text-sky-300 hover:underline"
+            >
+              ☁️ Abrir no Drive ↗
+            </a>
+            <span
+              v-else
+              class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30"
+              :title="df.driveError || 'Aguardando sincronização'"
+            >
+              {{ df.driveSyncStatus === 'failed' ? '⚠️ Falha sync' : '⏳ Na fila' }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ========================================================== -->
     <!-- CONSULTA RÁPIDA OPTANTE SIMPLES / REGIME (CNPJ)            -->
     <!-- ========================================================== -->
     <div class="glass-panel rounded-2xl p-5 space-y-4">
@@ -468,6 +600,27 @@
             </span>
           </div>
 
+          <div v-if="selectedAnalysis.archivedFiles?.length" class="flex flex-wrap items-center gap-2">
+            <span class="text-[11px] font-bold text-sky-300">☁️ Google Drive:</span>
+            <template v-for="af in selectedAnalysis.archivedFiles" :key="af.id">
+              <a
+                v-if="af.driveWebViewLink"
+                :href="af.driveWebViewLink"
+                target="_blank"
+                class="text-xs px-2.5 py-1 rounded-lg bg-sky-500/15 text-sky-200 border border-sky-500/35 hover:bg-sky-500/25"
+              >
+                {{ af.bucket === 'pareceres' ? '📄 Parecer' : '📎 ' + af.originalFileName }} ↗
+              </a>
+              <span
+                v-else
+                class="text-xs px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-200 border border-amber-500/30"
+                :title="af.driveError || 'Pendente de sincronização'"
+              >
+                💾 {{ af.originalFileName }} (fila Drive)
+              </span>
+            </template>
+          </div>
+
           <div class="bg-slate-900/70 border border-slate-800 rounded-xl p-4 text-sm text-slate-200 whitespace-pre-wrap leading-relaxed max-h-[440px] overflow-y-auto custom-scrollbar">
             {{ selectedAnalysis.responseText }}
           </div>
@@ -534,6 +687,16 @@ const statusFilter = ref('all');
 const decisionConfirmedInput = ref<number | null>(null);
 const decisionSaveMsg = ref('');
 
+// Google Drive Repository
+const driveStatus = ref<any>(null);
+const driveFiles = ref<any[]>([]);
+const showDriveFiles = ref(false);
+const syncingDrive = ref(false);
+const driveAuthUrl = ref('');
+const driveAuthCode = ref('');
+const submittingDriveAuth = ref(false);
+const driveAuthMsg = ref('');
+
 function formatBrl(val: number) {
   return `R$ ${Number(val || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
@@ -589,12 +752,63 @@ async function selectPeriod(val: number | 'all') {
   await loadSavingsSummary();
 }
 
+async function loadDriveStatus() {
+  try {
+    const res = await apiFetch('/api/drive/status');
+    driveStatus.value = res.status;
+    driveFiles.value = res.files || [];
+  } catch {}
+}
+
+async function syncDrivePending() {
+  syncingDrive.value = true;
+  try {
+    const res = await apiFetch('/api/drive/sync-pending', { method: 'POST' });
+    driveStatus.value = res.status;
+    driveFiles.value = res.files || [];
+  } finally {
+    syncingDrive.value = false;
+  }
+}
+
+async function startDriveOAuth() {
+  driveAuthMsg.value = '';
+  try {
+    const res = await apiFetch('/api/drive/auth-url');
+    driveAuthUrl.value = res.authUrl;
+  } catch (err: any) {
+    driveAuthMsg.value = err?.message || 'Não foi possível gerar link OAuth2.';
+  }
+}
+
+async function submitDriveAuthCode() {
+  if (!driveAuthCode.value.trim()) return;
+  submittingDriveAuth.value = true;
+  driveAuthMsg.value = '';
+  try {
+    const res = await apiFetch('/api/drive/auth-code', {
+      method: 'POST',
+      body: JSON.stringify({ code: driveAuthCode.value.trim() }),
+    });
+    driveStatus.value = res.status;
+    driveFiles.value = res.files || [];
+    driveAuthCode.value = '';
+    driveAuthUrl.value = '';
+    driveAuthMsg.value = '✅ Google Drive conectado via OAuth2 e arquivos sincronizados!';
+  } catch (err: any) {
+    driveAuthMsg.value = `⚠️ ${err?.message || 'Erro ao validar código OAuth2.'}`;
+  } finally {
+    submittingDriveAuth.value = false;
+  }
+}
+
 async function loadData() {
   const [compRes, anaRes, savRes] = await Promise.all([
     apiFetch('/api/companies'),
     apiFetch('/api/tax/analyses?limit=200'),
     apiFetch(`/api/tax/savings-summary?days=${selectedPeriod.value}`),
   ]);
+  loadDriveStatus();
   companies.value = compRes.companies || [];
   if (!selectedCompanyId.value && companies.value.length > 0) {
     selectedCompanyId.value = (companies.value.find((c) => c.isDefault) || companies.value[0]).id;

@@ -11,15 +11,23 @@ import {
 } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry, RegisteredSupplier } from '../../services/supplierRegistry.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
+import { googleDriveService, ArchivedTaxFileRecord } from '../../services/googleDriveService.js';
 import { sseManager } from '../../server/sseManager.js';
 import {
   taxKnowledgeBase,
   TaxAnalysisRecord,
   TaxAnalysisContextScope,
+  TaxArchivedFileRef,
   TaxFinancialMetrics,
   TaxSavingsSummary,
   TaxSavingsType,
 } from './taxKnowledgeBase.js';
+
+export interface RawUploadedFile {
+  name: string;
+  mimeType: string;
+  buffer: Buffer;
+}
 
 export interface TaxAnalysisInput {
   userText: string;
@@ -29,6 +37,7 @@ export interface TaxAnalysisInput {
   attachments?: MultimodalAttachment[];
   attachmentMeta?: Array<{ name: string; mimeType: string; sizeBytes: number }>;
   extractedTextFiles?: Array<{ name: string; content: string }>;
+  rawFiles?: RawUploadedFile[];
   includeGroupHistory?: boolean;
 }
 
@@ -622,22 +631,87 @@ ${internalRulesContext}
 
   const cleanUserText = (input.userText || '').trim();
   const attachmentNames = (input.attachmentMeta || []).map((a) => a.name).join(', ');
-  promptParts.push(
-    `SOLICITAÇÃO ATUAL DE ${input.senderName}:\n` +
-      (cleanUserText ||
-        `Analise tributariamente o(s) arquivo(s) enviado(s) (${attachmentNames || 'anexo'}) sob a ótica da ${company.legalName} (${company.tradeName}), utilizando o dossiê RFB do(s) fornecedor(es) quando disponível, calculando créditos aproveitáveis, DIFAL/ST/retenções, custo efetivo líquido e orientando sobre adequação ou troca de fornecedor.`)
-  );
 
-  const result = await runGeminiInteraction({
-    moduleId: 'tax-supplier-analysis',
-    model: config.geminiModel,
-    systemInstruction,
-    prompt: promptParts.join('\n\n'),
-    attachments: input.attachments,
-    enableGoogleSearch: true,
-    thinkingLevel: 'high',
-    label: `Análise Tributária (${input.channel}) — ${input.senderName}`,
-  });
+  // 2.2 Arquivamento automático no Google Drive de TODOS os arquivos enviados (antes mesmo da IA, para nunca perder anexos)
+  const archivedOriginals: ArchivedTaxFileRecord[] = [];
+  if (input.rawFiles && input.rawFiles.length > 0) {
+    const driveBucket = isIntercompanyContext ? 'intercompany' : 'fornecedores_externos';
+    const firstSupplier = consultedSupplierProfiles[0];
+    const prefixLabel = isIntercompanyContext
+      ? 'Intercompany'
+      : firstSupplier
+      ? `${firstSupplier.cnpj.slice(0, 8)}_${firstSupplier.tradeName || firstSupplier.legalName}`
+      : input.senderName;
+
+    for (const rf of input.rawFiles) {
+      try {
+        const archived = await googleDriveService.archiveFile({
+          buffer: rf.buffer,
+          originalFileName: rf.name,
+          mimeType: rf.mimeType,
+          bucket: driveBucket,
+          senderName: input.senderName,
+          channel: input.channel,
+          prefixLabel,
+          description: `Enviado por ${input.senderName} (${input.channel}) no módulo Análise Tributária de Fornecedor. ${cleanUserText.slice(0, 200)}`,
+        });
+        archivedOriginals.push(archived);
+      } catch (err) {
+        console.warn(`[TaxEngine] Aviso ao arquivar "${rf.name}" no Google Drive:`, err);
+      }
+    }
+  }
+
+  const hasGeminiInput =
+    cleanUserText.length > 0 ||
+    (input.attachments && input.attachments.length > 0) ||
+    (input.extractedTextFiles && input.extractedTextFiles.length > 0);
+
+  let result: {
+    text: string;
+    modelUsed: string;
+    usedGoogleSearch: boolean;
+    sources: Array<{ title: string; url: string }>;
+    searchQueries: string[];
+  };
+
+  if (!hasGeminiInput && archivedOriginals.length > 0) {
+    // Arquivo binário (ex: .xlsx, .docx, .zip) enviado sem texto — já arquivado com sucesso no Google Drive!
+    const fileLines = archivedOriginals
+      .map((f) =>
+        f.driveWebViewLink
+          ? `• *${f.originalFileName}* — ✅ Salvo no Google Drive: ${f.driveWebViewLink}`
+          : `• *${f.originalFileName}* — 💾 Salvo localmente (sincronização Drive pendente)`
+      )
+      .join('\n');
+    result = {
+      text:
+        `📂 *Arquivo(s) recebido(s) e arquivado(s) com sucesso pela ${config.agentName}!*\n\n` +
+        `${fileLines}\n\n` +
+        `💡 _Este formato de arquivo foi guardado integralmente no repositório do Google Drive (*AnaliseTributoFornecedor*). Caso queira que eu faça também o cálculo detalhado de custo efetivo após impostos sobre o conteúdo dele, envie o arquivo em **PDF, XML (NF-e/NFS-e), CSV ou imagem/print** ou escreva os dados da cotação aqui no grupo._`,
+      modelUsed: 'drive-archive-direct',
+      usedGoogleSearch: false,
+      sources: [],
+      searchQueries: [],
+    };
+  } else {
+    promptParts.push(
+      `SOLICITAÇÃO ATUAL DE ${input.senderName}:\n` +
+        (cleanUserText ||
+          `Analise tributariamente o(s) arquivo(s) enviado(s) (${attachmentNames || 'anexo'}) sob a ótica da ${company.legalName} (${company.tradeName}), utilizando o dossiê RFB do(s) fornecedor(es) quando disponível, calculando créditos aproveitáveis, DIFAL/ST/retenções, custo efetivo líquido e orientando sobre adequação ou troca de fornecedor.`)
+    );
+
+    result = await runGeminiInteraction({
+      moduleId: 'tax-supplier-analysis',
+      model: config.geminiModel,
+      systemInstruction,
+      prompt: promptParts.join('\n\n'),
+      attachments: input.attachments,
+      enableGoogleSearch: true,
+      thinkingLevel: 'high',
+      label: `Análise Tributária (${input.channel}) — ${input.senderName}`,
+    });
+  }
 
   const durationMs = Date.now() - startedAt;
 
@@ -675,7 +749,7 @@ ${internalRulesContext}
       summary: summary,
       taxImpactOnBrSuper: formattedWhatsAppMessage.slice(0, 700),
     });
-  } else {
+  } else if (hasGeminiInput) {
     const extracted = await extractFinancialMetricsAndQuotes(
       summary,
       formattedWhatsAppMessage,
@@ -714,6 +788,68 @@ ${internalRulesContext}
     searchQueries: result.searchQueries,
     durationMs,
   });
+
+  // 2.3 Arquivar também o parecer processado pela Amonet no Google Drive (03 - Pareceres Processados)
+  const allArchivedRecords: ArchivedTaxFileRecord[] = [...archivedOriginals];
+  try {
+    const archivedReport = await googleDriveService.archiveProcessedAnalysisReport({
+      analysisId: record.id,
+      senderName: input.senderName,
+      channel: input.channel,
+      subject: financialMetrics?.itemOrSubject || summary,
+      contextScope,
+      responseText: formattedWhatsAppMessage,
+      consultedSuppliers: externalSupplierProfiles.map((p) => ({
+        cnpjFormatted: p.cnpjFormatted,
+        legalName: p.legalName,
+        inferredCurrentRegime: p.inferredCurrentRegime,
+      })),
+      estimatedSavingsBrl: financialMetrics?.estimatedSavingsBrl,
+    });
+    allArchivedRecords.push(archivedReport);
+  } catch (err) {
+    console.warn('[TaxEngine] Aviso ao arquivar parecer processado no Google Drive:', err);
+  }
+
+  if (allArchivedRecords.length > 0) {
+    const archivedRefs: TaxArchivedFileRef[] = allArchivedRecords.map((a) => ({
+      id: a.id,
+      originalFileName: a.originalFileName,
+      savedFileName: a.savedFileName,
+      bucket: a.bucket,
+      driveWebViewLink: a.driveWebViewLink,
+      driveSyncStatus: a.driveSyncStatus,
+      driveError: a.driveError,
+    }));
+    taxKnowledgeBase.updateAnalysisArchivedFiles(record.id, archivedRefs);
+    record.archivedFiles = archivedRefs;
+
+    const syncedCount = archivedRefs.filter((a) => a.driveSyncStatus === 'synced').length;
+    const driveLink =
+      archivedOriginals.find((a) => a.driveWebViewLink)?.driveWebViewLink ||
+      allArchivedRecords.find((a) => a.driveWebViewLink)?.driveWebViewLink ||
+      `https://drive.google.com/drive/folders/${config.googleDriveTaxFolderId}`;
+
+    if (hasGeminiInput) {
+      if (syncedCount > 0) {
+        formattedWhatsAppMessage +=
+          `\n\n☁️ _Arquivado no Google Drive (*AnaliseTributoFornecedor*): ${
+            archivedOriginals.length > 0 ? `${archivedOriginals.length} anexo(s) + ` : ''
+          }parecer processado._\n📂 ${driveLink}`;
+      } else {
+        formattedWhatsAppMessage +=
+          `\n\n💾 _Cópia salva no servidor (${
+            archivedOriginals.length > 0 ? `${archivedOriginals.length} anexo(s) + ` : ''
+          }parecer); sincronização com Google Drive em fila._`;
+      }
+    }
+
+    sseManager.broadcast('drive:updated', {
+      analysisId: record.id,
+      archivedCount: archivedRefs.length,
+      syncedCount,
+    });
+  }
 
   // Vincular cotações extraídas SOMENTE aos fornecedores externos (nunca a empresas do grupo)
   if (!isIntercompanyContext && supplierQuotes.length > 0) {

@@ -68,6 +68,16 @@ export interface TaxFinancialMetrics {
   extractedAt: string;
 }
 
+export interface TaxArchivedFileRef {
+  id: string;
+  originalFileName: string;
+  savedFileName: string;
+  bucket: 'fornecedores_externos' | 'intercompany' | 'pareceres';
+  driveWebViewLink?: string;
+  driveSyncStatus: 'synced' | 'pending' | 'failed';
+  driveError?: string;
+}
+
 export interface TaxAnalysisRecord {
   id: string;
   timestamp: string;
@@ -76,6 +86,7 @@ export interface TaxAnalysisRecord {
   companyId: string;
   requestSummary: string;
   attachments: Array<{ name: string; mimeType: string; sizeBytes: number }>;
+  archivedFiles?: TaxArchivedFileRef[];
   consultedSuppliers?: Array<{
     cnpj: string;
     cnpjFormatted: string;
@@ -540,6 +551,15 @@ class TaxKnowledgeBaseManager {
     if (!rec) return null;
     rec.financialMetrics = metrics;
     if (!rec.decisionStatus) rec.decisionStatus = 'pendente';
+    this.saveAnalyses();
+    return rec;
+  }
+
+  public updateAnalysisArchivedFiles(id: string, archivedFiles: TaxArchivedFileRef[]): TaxAnalysisRecord | null {
+    this.ensureLoaded();
+    const rec = this.analyses.find((a) => a.id === id);
+    if (!rec) return null;
+    rec.archivedFiles = archivedFiles;
     this.saveAnalyses();
     return rec;
   }

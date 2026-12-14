@@ -3,6 +3,7 @@ import { config } from './config/env.js';
 import { startDashboardServer } from './server/dashboardServer.js';
 import { startWhatsAppClient } from './whatsapp/client.js';
 import { companyProfileManager } from './services/companyProfileManager.js';
+import { googleDriveService } from './services/googleDriveService.js';
 import { startTaxRadarScheduler } from './modules/taxAnalysis/taxLegislationRadar.js';
 
 async function bootstrap() {
@@ -32,8 +33,9 @@ async function bootstrap() {
     console.error(`[Bootstrap] ⚠️ Erro ao iniciar Painel Web na porta ${config.port}:`, err);
   }
 
-  // Inicia o agendador do Radar Tributário mesmo antes de parear o WhatsApp
+  // Inicia o agendador do Radar Tributário e da sincronização com Google Drive
   startTaxRadarScheduler();
+  googleDriveService.startDriveSyncScheduler();
 
   console.log('\n[Bootstrap] Iniciando cliente WhatsApp dedicado da Amonet...\n');
   try {
