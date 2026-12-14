@@ -6,7 +6,7 @@ import { moduleManager } from '../../services/moduleManager.js';
 import { companyProfileManager } from '../../services/companyProfileManager.js';
 import { chatStore } from '../../whatsapp/chatStore.js';
 import { sendWhatsAppText, sendReaction } from '../../whatsapp/messenger.js';
-import { MultimodalAttachment } from '../../ai/geminiClient.js';
+import { MultimodalAttachment, safeTruncate } from '../../ai/geminiClient.js';
 import { taxKnowledgeBase } from './taxKnowledgeBase.js';
 import {
   runTaxSupplierAnalysis,
@@ -121,6 +121,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `• *#drive* — Exibe o link e status da pasta da Amonet no Google Drive (todos os arquivos e pareceres são arquivados automaticamente)\n` +
     `• *#sentinela* — Exibe o resumo ao vivo do Sentinela de Fornecedores & Força-Tarefa 2027\n` +
     `• *#contexto <CNPJ> <descrição>* — Explica à Amonet qual produto/serviço o fornecedor fornece e gera reanálise 2026/2027\n` +
+    `• *#detalhar* (ou responda *"detalhar"*) — Entrega a memória de cálculo completa, base legal e checklist fiscal da última análise\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -582,6 +583,56 @@ async function handleGroupCommand(
     return true;
   }
 
+  if (
+    lower === '#detalhar' ||
+    lower === '#detalhes' ||
+    lower === '#aprofundar' ||
+    lower.startsWith('#detalhar ') ||
+    lower.startsWith('#detalhes ')
+  ) {
+    const extraFocus = text.replace(/^#(detalhar|detalhes|aprofundar)\s*/i, '').trim();
+    const lastAnalysis = taxKnowledgeBase.listAnalyses(1)[0];
+    if (!lastAnalysis && taxKnowledgeBase.getGroupMemory().length === 0) {
+      await sendWhatsAppText(
+        groupJid,
+        `🔎 Ainda não há uma análise recente na sessão para detalhar. Envie uma cotação, PDF, XML ou pergunta primeiro!`,
+        { quoted: msg, sock }
+      );
+      return true;
+    }
+
+    await sendReaction(sock, msg, '🔎');
+    try {
+      await sock.sendPresenceUpdate('composing', groupJid);
+      const detailPrompt =
+        `SOLICITAÇÃO DE DETALHAMENTO COMPLETO DA ÚLTIMA ANÁLISE:` +
+        (extraFocus ? ` Foco específico pedido por ${senderName}: "${extraFocus}".` : '') +
+        `\nApresente a memória de cálculo completa passo a passo, alíquotas, retenções na fonte, impacto da transição 2026 → 2027 (CBS/IBS — LC 214/2025), base legal e checklist prático de conferência da NF/contrato sobre o caso mais recente discutido no grupo.` +
+        (lastAnalysis
+          ? `\n\nREFERÊNCIA DA ÚLTIMA ANÁLISE (${lastAnalysis.requestSummary}):\n${safeTruncate(lastAnalysis.responseText, 2000)}`
+          : '');
+
+      const { formattedWhatsAppMessage } = await runTaxSupplierAnalysis({
+        userText: detailPrompt,
+        senderName,
+        channel: 'whatsapp_group',
+        includeGroupHistory: true,
+        detailMode: 'detailed',
+      });
+      await sendWhatsAppText(groupJid, formattedWhatsAppMessage, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+    } catch (err: any) {
+      await sendReaction(sock, msg, '⚠️');
+      await sendWhatsAppText(groupJid, `⚠️ Erro ao detalhar análise: ${err?.message || err}`, {
+        quoted: msg,
+        sock,
+      });
+    } finally {
+      await sock.sendPresenceUpdate('paused', groupJid).catch(() => {});
+    }
+    return true;
+  }
+
   if (lower === '#radar' || lower === '#atualizar') {
     await sendReaction(sock, msg, '📡');
     await sendWhatsAppText(
@@ -677,6 +728,29 @@ export async function processTaxGroupMessage(
     }
   }
 
+  // Detecta se o usuário está pedindo detalhamento completo (em linguagem natural ou explícito no pedido)
+  const normMsgLower = text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+  const wantsDetailedMode =
+    normMsgLower === 'detalhar' ||
+    normMsgLower === 'detalha' ||
+    normMsgLower === 'detalhe' ||
+    normMsgLower === 'detalhes' ||
+    normMsgLower === 'aprofundar' ||
+    normMsgLower.includes('detalhamento') ||
+    normMsgLower.includes('pode detalhar') ||
+    normMsgLower.includes('quero detalhar') ||
+    normMsgLower.includes('mais detalhes') ||
+    normMsgLower.includes('memoria de calculo') ||
+    normMsgLower.includes('explica melhor') ||
+    normMsgLower.includes('analise detalhada') ||
+    normMsgLower.includes('guia completo') ||
+    normMsgLower.includes('relatorio completo');
+
   // Modo configurado: responder a TODAS as mensagens e arquivos enviados no grupo (exceto da própria Amonet)
   await sendReaction(sock, msg, '⏳');
   try {
@@ -686,8 +760,19 @@ export async function processTaxGroupMessage(
   try {
     const media = await extractMediaFromMessage(sock, msg);
 
+    let effectiveUserText = text;
+    if (wantsDetailedMode && !hasSupportedMedia && text.length < 80) {
+      const lastAnalysis = taxKnowledgeBase.listAnalyses(1)[0];
+      effectiveUserText =
+        `O usuário pediu DETALHAMENTO COMPLETO da última análise ("${text}"). ` +
+        `Entregue a memória de cálculo passo a passo, alíquotas, retenções na fonte, transição 2026 → 2027 (LC 214/2025), base legal e checklist prático.` +
+        (lastAnalysis
+          ? `\n\nÚltima análise para aprofundar (${lastAnalysis.requestSummary}):\n${safeTruncate(lastAnalysis.responseText, 2000)}`
+          : '');
+    }
+
     const { formattedWhatsAppMessage } = await runTaxSupplierAnalysis({
-      userText: text,
+      userText: effectiveUserText,
       senderName,
       channel: 'whatsapp_group',
       attachments: media.attachments,
@@ -695,6 +780,7 @@ export async function processTaxGroupMessage(
       extractedTextFiles: media.extractedTextFiles,
       rawFiles: media.rawFiles,
       includeGroupHistory: true,
+      detailMode: wantsDetailedMode ? 'detailed' : 'concise',
     });
 
     await sendWhatsAppText(groupJid, formattedWhatsAppMessage, { quoted: msg, sock });

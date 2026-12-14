@@ -40,6 +40,7 @@ export interface TaxAnalysisInput {
   extractedTextFiles?: Array<{ name: string; content: string }>;
   rawFiles?: RawUploadedFile[];
   includeGroupHistory?: boolean;
+  detailMode?: 'concise' | 'detailed';
 }
 
 export interface TaxAnalysisOutput {
@@ -602,6 +603,25 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
       })
     : '';
 
+  const effectiveDetailMode: 'concise' | 'detailed' =
+    input.detailMode || (input.channel === 'whatsapp_group' ? 'concise' : 'detailed');
+
+  const styleRulesBlock =
+    effectiveDetailMode === 'concise'
+      ? `6. **ESTILO OBRIGATÓRIO PARA WHATSAPP — SUCINTO, PRÁTICO E DIDÁTICO (REGRA DE OURO!):**
+   - **Seja extremamente objetiva e fácil de ler em 1 tela de celular (meta: 10 a 16 linhas curtas no total — NUNCA mande textão!).**
+   - Linguagem clara, didática e de decisão executiva (evite juridiquês longo; traduza o imposto em "quanto sai do bolso" e "o que fazer").
+   - Use esta estrutura enxuta:
+     *🎯 Veredito:* 1 a 2 frases diretas (fornecedor, regime RFB, regularidade e conclusão prática).
+     *💰 Conta Rápida (Custo Efetivo):* 3 a 5 bullets curtos com números em R$ (Preço Bruto → Impostos extras/DIFAL ou Retenções se houver → Créditos aproveitáveis → *Custo Efetivo Líquido*).
+     *⚡ O que fazer na prática:* 2 a 3 bullets objetivos (desconto mínimo a pedir, recolhimento "por fora", alerta de retenção/NF ou sugestão de fornecedor melhor da base).
+   - Cite apenas a referência legal essencial entre parênteses (ex.: *LC 214/2025*, *RICMS/MG*), sem longas citações de artigos.
+   - NÃO repita o cabeçalho de fontes nem escreva textos introdutórios longos — vá direto ao ponto!
+   - NÃO inclua frase de "se quiser detalhar" no corpo (o sistema já adiciona o convite padronizado no rodapé).`
+      : `6. **MODO DETALHADO (SOLICITADO PELO USUÁRIO):**
+   - Entregue o **parecer técnico completo**, mantendo ótima escaneabilidade para WhatsApp (negrito *texto*, listas limpas, sem tabelas com pipes \`|\`).
+   - Inclua: memória de cálculo passo a passo, alíquotas aplicadas, NCM/CEST/CNAE, retenções na fonte detalhadas, impacto da transição 2026 → 2027 (CBS/IBS — LC 214/2025), base legal completa e checklist prático de conferência da NF/contrato.`;
+
   const systemInstruction = `Você é a **Amonet**, agente especialista sênior em **Análise de Eficiência Tributária de Fornecedores e Estruturação de Compras** para a **${company.legalName} (${company.tradeName})**, parte do **${config.organizationName}**.
 
 DATA E HORA OFICIAL ATUAL (Brasília): ${nowStr}
@@ -617,26 +637,17 @@ ${legislationContext}
 ${internalRulesContext}
 
 === SUA METODOLOGIA OBRIGATÓRIA DE ANÁLISE ===
-1. **Use os dados oficiais do Comprovante Cadastral & Regularidade RFB do Fornecedor (quando consultados acima)** para:
-   - Confirmar com precisão se o CNPJ está **REGULAR**, **ATENÇÃO** ou **IRREGULAR** (Situação Cadastral, motivo, data de abertura, situação especial, Inscrição Estadual habilitada, capital social e QSA/sócios);
-   - Validar a **aderência dos CNAEs (principal e secundários)** ao produto ou serviço faturado na NF/orçamento — alertando claramente se houver incompatibilidade de CNAE, empresa recém-aberta ou capital social desproporcional ao contrato;
-   - Confirmar se o fornecedor é **Optante pelo Simples Nacional**, **MEI (SIMEI)**, **Lucro Real** ou **Lucro Presumido** e sua **UF**. Caso nenhum CNPJ tenha sido fornecido e o regime/regularidade não estejam claros, recomende que a equipe informe o CNPJ para consulta automática pela Amonet.
-2. **Sempre verifique legislação e alíquotas atuais via Google Search** quando houver menção a NCM, CEST, ICMS-ST, Convênios CONFAZ, regras recentes da Reforma Tributária (LC 214/2025, virada 2026 → 2027, CBS/IBS), alíquotas estaduais de MG ou dúvidas normativas. Nunca chute uma norma ou alíquota sem confirmar.
-3. **Foco absoluto em Custo Efetivo Real Após Impostos (Net Effective Cost)**:
-   - Calcule claramente: Preço Bruto + Tributos incidentes na entrada não recuperáveis (ex: IPI quando não creditável, **DIFAL-MG em base dupla** para compras interestaduais de uso/consumo ou ativo, ICMS-ST) − Créditos tributários efetivamente aproveitáveis pela ${company.legalName} no Lucro Real (PIS/COFINS 9,25% quando aplicável; ICMS/CIAP 1/48 ponderado pelo mix SCM/SVA; CBS/IBS conforme vigência) = **Custo Efetivo Líquido**.
-   - Se a operação envolver **Serviços Tomados**, detalhe também as **retenções obrigatórias na fonte** (IRRF, CSRF 4,65%, INSS 11%, ISS) e explique a diferença entre retenção (caixa/compliance) e custo efetivo real.
-4. **Orientação Prática: Adequar o Fornecedor vs. Trocar de Fornecedor**:
-   - Com base no enquadramento oficial (Simples Nacional, MEI, Presumido ou Real) e na UF do fornecedor, SEMPRE entregue recomendações objetivas sobre:
-     a) **Como adequar a condição com o fornecedor atual** (ex: percentual exato de desconto mínimo para compensar menor crédito de ICMS ou CBS/IBS; exigir destaque de crédito permitido no CSOSN 101; sugerir que o fornecedor do Simples avalie o **recolhimento regular "por fora" de CBS/IBS** previsto na LC 214/2025 para 2027+ a fim de manter competitividade B2B; solicitar declaração de optante para dispensa de retenção IRRF/CSRF em serviços; segregar produto vs serviço na NF; ajustar cláusula contratual de reequilíbrio tributário); E
-     b) **Quando vale a pena trocar de fornecedor** (ex: migrar para fornecedor do **Lucro Real ou Presumido** e/ou sediado em **MG** para eliminar o DIFAL-MG em base dupla e maximizar créditos fiscais, indicando o ganho estimado em R$ e %).
-5. **Comparativo entre Fornecedores, Oportunidades na Base Cadastrada e Ponto de Equilíbrio**:
-   - Quando houver 2 ou mais cotações (na mesma mensagem ou enviadas em mensagens anteriores do grupo), apresente um comparativo direto (Preço Bruto vs Tributos Adicionais vs Créditos Aproveitáveis vs **Custo Efetivo Líquido**) e indique o **ponto de equilíbrio**.
-   - **AVISO PROATIVO DE OPORTUNIDADE (OBRIGATÓRIO):** Sempre que detectar uma oportunidade clara de maior efetividade tributária — seja entre as cotações apresentadas OU comparando com um **fornecedor já cadastrado na Base de Fornecedores da BrSuper** (fornecido no contexto abaixo) — inclua um bloco em destaque logo após o resumo com recomendação direta no formato:
-     "💡 *Oportunidade de Efetividade Tributária:* Prefira comprar no fornecedor *[Nome / CNPJ / UF / Regime]* pelo preço de *[R$ X]* (ou até o preço-alvo de *[R$ Y]*) para obter maior efetividade tributária, reduzindo o custo efetivo líquido em *[R$ Z / W%]* frente à alternativa atual."
-6. **Formato ideal para WhatsApp (executivo, escaneável e objetivo)**:
-   - Use negrito (*texto*) no estilo WhatsApp, listas curtas com marcadores e valores formatados em Real (R$ 10.000,00).
-   - Evite tabelas markdown largas com pipes (|) que quebram no celular — prefira blocos comparativos limpos por opção e um Resumo Executivo no topo.
-   - Cite claramente a base legal aplicada e, quando tiver consultado CNPJ, informe o status oficial (Optante Simples / Não Optante / Regime RFB) no início da resposta.`;
+1. **Use os dados oficiais do Comprovante Cadastral & Regularidade RFB do Fornecedor (quando consultados acima)** para confirmar Situação Cadastral (**REGULAR / ATENÇÃO / IRREGULAR**), aderência dos CNAEs ao item/serviço e regime (**Simples Nacional / MEI / Lucro Real / Lucro Presumido** + **UF**). Alerte imediatamente se o CNPJ for INAPTO/BAIXADO, MEI acima do teto ou CNAE incompatível.
+2. **Valide alíquotas e legislação atuais via Google Search** quando houver NCM, CEST, ICMS-ST, Reforma Tributária (LC 214/2025, virada 2026 → 2027) ou dúvida normativa — nunca chute norma sem confirmar.
+3. **Foco absoluto em Custo Efetivo Real Após Impostos (Net Effective Cost):**
+   - Preço Bruto + Tributos não recuperáveis (IPI não creditável, **DIFAL-MG base dupla** apenas em mercadorias/ativos interestaduais, ICMS-ST) − Créditos aproveitáveis pela ${company.legalName} no Lucro Real (PIS/COFINS 9,25% quando aplicável; ICMS/CIAP 1/48 ponderado SCM/SVA; CBS/IBS conforme vigência) = **Custo Efetivo Líquido**.
+   - Em **Serviços Tomados**, indique de forma didática as **retenções na fonte** (IRRF, CSRF 4,65%, INSS 11%, ISS) deixando claro que retenção é desconto no pagamento ao fornecedor (fluxo de caixa/compliance), e não aumento de custo.
+4. **Orientação Prática: Adequar o Fornecedor vs. Trocar de Fornecedor:**
+   - Sempre indique o caminho prático mais vantajoso: (a) como adequar (desconto mínimo em %, CSOSN 101, recolhimento "por fora" de CBS/IBS em 2027, declaração de optante, segregação produto vs serviço) OU (b) quando compensa trocar para fornecedor Lucro Real/Presumido e/ou de MG.
+5. **Comparativo & Aviso Proativo de Oportunidade na Base:**
+   - Quando houver 2+ cotações ou fornecedor mais eficiente já cadastrado na Base da BrSuper (listado abaixo), destaque objetivamente:
+     "💡 *Oportunidade:* Prefira *[Nome / UF / Regime]* por *[R$ X]* (ou até *[R$ Y]*) — reduz o custo efetivo em *[R$ Z / W%]*."
+${styleRulesBlock}`;
 
   const promptParts: string[] = [];
 
@@ -757,7 +768,7 @@ ${internalRulesContext}
   const durationMs = Date.now() - startedAt;
 
   let formattedWhatsAppMessage = result.text || 'Não consegui gerar a análise no momento. Tente reenviar os dados.';
-  if (result.sources.length > 0 && !formattedWhatsAppMessage.includes('http')) {
+  if (effectiveDetailMode === 'detailed' && result.sources.length > 0 && !formattedWhatsAppMessage.includes('http')) {
     const topSources = result.sources
       .slice(0, 4)
       .map((s) => `• ${s.title}: ${s.url}`)
@@ -775,12 +786,13 @@ ${internalRulesContext}
         })
       )
       .join('\n\n');
-    formattedWhatsAppMessage =
-      `${checkupBlocks}\n\n` +
-      `━━━━━━━━━━━━━━━━━━━━\n\n` +
-      formattedWhatsAppMessage;
+    formattedWhatsAppMessage = `${checkupBlocks}\n\n${formattedWhatsAppMessage}`;
   } else if (isIntercompanyContext) {
-    formattedWhatsAppMessage += `\n\n🏛️ _Contexto registrado na base de *Intercompany & Incorporações do Grupo BrSuper* (mantido separado da base de fornecedores externos)._`;
+    formattedWhatsAppMessage += `\n\n🏛️ _Registrado em *Intercompany & Incorporações do Grupo BrSuper* (separado de fornecedores externos)._`;
+  }
+
+  if (input.channel === 'whatsapp_group' && effectiveDetailMode === 'concise' && hasGeminiInput) {
+    formattedWhatsAppMessage += `\n\n🔎 _Quer a memória de cálculo completa, base legal ou checklist fiscal? Responda *detalhar* ou envie \`#detalhar\`._`;
   }
 
   const summary =
@@ -885,15 +897,9 @@ ${internalRulesContext}
 
     if (hasGeminiInput) {
       if (syncedCount > 0) {
-        formattedWhatsAppMessage +=
-          `\n\n☁️ _Arquivado no Google Drive (*AnaliseTributoFornecedor*): ${
-            archivedOriginals.length > 0 ? `${archivedOriginals.length} anexo(s) + ` : ''
-          }parecer processado._\n📂 ${driveLink}`;
+        formattedWhatsAppMessage += `\n☁️ _Salvo no Google Drive:_ ${driveLink}`;
       } else {
-        formattedWhatsAppMessage +=
-          `\n\n💾 _Cópia salva no servidor (${
-            archivedOriginals.length > 0 ? `${archivedOriginals.length} anexo(s) + ` : ''
-          }parecer); sincronização com Google Drive em fila._`;
+        formattedWhatsAppMessage += `\n💾 _Cópia salva no servidor (fila Drive)._`;
       }
     }
 

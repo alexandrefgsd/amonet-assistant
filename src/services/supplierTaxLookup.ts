@@ -905,44 +905,20 @@ class SupplierTaxLookupService {
         ? '🟠 BAIXA'
         : '🔴 RISCO';
 
-    const ieSummary =
-      profile.stateRegistrations.length > 0
-        ? profile.stateRegistrations
-            .map((r) => `${r.uf} ${r.number} (${r.enabled ? 'Habilitada' : r.status || 'Inativa'})`)
-            .join(', ')
-        : 'Não retornada nas bases abertas';
-
-    const qsaSummary =
-      profile.partnersQsa.length > 0
-        ? profile.partnersQsa
-            .slice(0, 3)
-            .map((p) => p.name)
-            .join(', ') + (profile.partnersQsa.length > 3 ? ` (+${profile.partnersQsa.length - 3})` : '')
-        : 'Não listado';
-
     const flaggedChecks = profile.regularityChecks.filter((c) => c.status !== 'ok');
-    const checksLine =
-      flaggedChecks.length > 0
-        ? flaggedChecks
-            .map((c) => `   ${c.status === 'critico' ? '🚨' : '⚠️'} *${c.label}:* ${c.detail}`)
-            .join('\n')
-        : '   ✅ _Nenhum apontamento impeditivo identificado nos 7 critérios de regularidade RFB._';
-
-    return [
-      `🛡️ *CHECK-UP DE NOVO FORNECEDOR (ANALISTA ${config.agentName.toUpperCase()})*`,
-      `🏢 *${profile.legalName}* (\`${profile.cnpjFormatted}\` • ${profile.municipality}/${profile.uf})`,
-      `• *Regularidade RFB:* ${regBadge} | *Situação:* *${profile.registrationStatus}*${
-        profile.openingDate ? ` | *Abertura:* ${profile.openingDate}` : ''
-      }`,
-      `• *Regime / Optante:* *${profile.inferredCurrentRegime}* | *Eficiência BrSuper:* ${effBadge}`,
-      `• *Capital Social:* R$ ${profile.shareCapital.toLocaleString('pt-BR', { minimumFractionDigits: 2 })} | *Porte:* ${profile.companySize || 'N/D'}`,
-      `• *CNAE Principal:* ${profile.mainCnaeCode} — ${profile.mainCnaeDescription}`,
-      `• *Inscrição Estadual:* ${ieSummary} | *QSA:* ${qsaSummary}`,
-      `• *Apontamentos do Check-up:*\n${checksLine}`,
-      driveCardUrl
-        ? `• *Comprovante CNPJ arquivado no Drive:* ${driveCardUrl}`
-        : `• *Espelho Cartão CNPJ:* disponível na aba Fornecedores do Painel Web`,
-    ].join('\n');
+    const lines = [
+      `🛡️ *Check-up Novo Fornecedor:* *${profile.legalName}* (\`${profile.cnpjFormatted}\` • ${profile.uf || 'N/D'})`,
+      `• ${regBadge} (${profile.registrationStatus}) | *${profile.inferredCurrentRegime}* | Eficiência: ${effBadge}`,
+    ];
+    if (flaggedChecks.length > 0) {
+      for (const c of flaggedChecks.slice(0, 2)) {
+        lines.push(`• ${c.status === 'critico' ? '🚨' : '⚠️'} *${c.label}:* ${c.detail}`);
+      }
+    }
+    if (driveCardUrl) {
+      lines.push(`• 📄 Comprovante CNPJ no Drive: ${driveCardUrl}`);
+    }
+    return lines.join('\n');
   }
 
   /**
