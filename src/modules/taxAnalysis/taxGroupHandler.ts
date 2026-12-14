@@ -120,6 +120,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
     `• *#drive* — Exibe o link e status da pasta da Amonet no Google Drive (todos os arquivos e pareceres são arquivados automaticamente)\n` +
     `• *#sentinela* — Exibe o resumo ao vivo do Sentinela de Fornecedores & Força-Tarefa 2027\n` +
+    `• *#contexto <CNPJ> <descrição>* — Explica à Amonet qual produto/serviço o fornecedor fornece e gera reanálise 2026/2027\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -313,6 +314,55 @@ async function handleGroupCommand(
       `• *Resumo Radar:* ${radarCfg.lastRunSummary || 'Aguardando primeira varredura'}`;
 
     await sendWhatsAppText(groupJid, statusMsg, { quoted: msg, sock });
+    return true;
+  }
+
+  if (lower.startsWith('#contexto ') || lower.startsWith('#explicar ')) {
+    const rest = text.replace(/^#(contexto|explicar)\s+/i, '').trim();
+    const match = rest.match(/^([\d.\-\/]{11,18})\s+([\s\S]+)$/);
+    if (!match) {
+      await sendWhatsAppText(
+        groupJid,
+        `💡 *Uso:* \`#contexto <CNPJ> <descrição do que este fornecedor fornece>\`\nExemplo: \`#contexto 39.154.920/0001-08 Assessoria financeira e estruturação M&A (serviço puro, sem mercadoria)\``,
+        { quoted: msg, sock }
+      );
+      return true;
+    }
+    const [, rawDoc, desc] = match;
+    await sendReaction(sock, msg, '🧠');
+    try {
+      const out = await supplierSentinelService.explainSupplierAndReanalyze({
+        cnpj: rawDoc,
+        supplyNature: 'outros',
+        description: desc.trim(),
+        actor: `${senderName} (WhatsApp)`,
+      });
+      const ai = out.supplyContext.aiTaxAnalysis;
+      const targetName = out.entry?.rfbLegalName || out.entry?.erpName || rawDoc;
+      const reply =
+        `🧠 *Contexto de Fornecimento Salvo & Reanalisado — ${config.agentName}*\n\n` +
+        `🏢 *${targetName}* (\`${out.entry?.formattedDocument || rawDoc}\`)\n` +
+        `📌 *Explicação registrada:* _"${out.supplyContext.description}"_\n\n` +
+        (ai
+          ? `📊 *Síntese:* ${ai.summary}\n` +
+            `• *Impacto 2026:* ${ai.taxRegimeImpact2026}\n` +
+            `• *Impacto 2027 (CBS/IBS):* ${ai.taxReformImpact2027}\n` +
+            `• *DIFAL-MG aplicável:* ${ai.difalApplies ? '⚠️ Sim' : '✅ Não'} | *Crédito 2026:* ${ai.creditEligible2026 ? '✅ Sim' : '❌ Não'} | *Crédito 2027:* ${ai.creditEligible2027 ? '✅ Sim' : '❌ Não'}\n` +
+            (ai.estimatedOpportunity2027Brl > 0
+              ? `• *Oportunidade Estimada 2027:* *R$ ${ai.estimatedOpportunity2027Brl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}*\n`
+              : '') +
+            `• *Ação Recomendada:* ${ai.recommendedAction}\n`
+          : '') +
+        `\n✅ _A partir de agora considerarei este contexto em todas as próximas análises e no Sentinela 2027!_`;
+      await sendWhatsAppText(groupJid, reply, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+    } catch (err: any) {
+      await sendReaction(sock, msg, '⚠️');
+      await sendWhatsAppText(groupJid, `⚠️ Erro ao salvar contexto: ${err?.message || err}`, {
+        quoted: msg,
+        sock,
+      });
+    }
     return true;
   }
 

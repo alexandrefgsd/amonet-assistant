@@ -14,6 +14,34 @@ import { intercompanyManager } from './intercompanyManager.js';
 
 export type TaxEfficiencyRating = 'alta' | 'media' | 'baixa' | 'risco';
 
+export type SupplyNatureType =
+  | 'produto_insumo_rede'
+  | 'ativo_imobilizado'
+  | 'servico_tecnico_rede'
+  | 'servico_consultoria_adm'
+  | 'software_saas_licenca'
+  | 'locacao_imovel_torre'
+  | 'uso_consumo_adm'
+  | 'outros';
+
+export interface SupplierSupplyContext {
+  supplyNature: SupplyNatureType;
+  description: string;
+  updatedBy: string;
+  updatedAt: string;
+  aiTaxAnalysis?: {
+    summary: string;
+    taxRegimeImpact2026: string;
+    taxReformImpact2027: string;
+    difalApplies: boolean;
+    creditEligible2026: boolean;
+    creditEligible2027: boolean;
+    estimatedOpportunity2027Brl: number;
+    recommendedAction: string;
+    analyzedAt: string;
+  };
+}
+
 export interface SupplierQuoteEntry {
   id: string;
   analysisId?: string;
@@ -61,6 +89,7 @@ export interface RegisteredSupplier {
   tags: string[];
   notes: string;
   annualSpend2026Brl?: number;
+  supplyContext?: SupplierSupplyContext;
   consultationsCount: number;
   quotes: SupplierQuoteEntry[];
   firstSeenAt: string;
@@ -293,6 +322,7 @@ class SupplierRegistryManager {
         meta?.annualSpend2026Brl !== undefined
           ? Number(meta.annualSpend2026Brl)
           : existing?.annualSpend2026Brl,
+      supplyContext: existing?.supplyContext,
       consultationsCount:
         (existing?.consultationsCount || 0) + (meta?.incrementConsultation === false ? 0 : 1),
       quotes: existing?.quotes || [],
@@ -373,6 +403,23 @@ class SupplierRegistryManager {
     const sup = this.suppliers[digits];
     if (!sup || !driveUrl) return null;
     sup.cnpjCardDriveUrl = driveUrl;
+    this.save();
+    return sup;
+  }
+
+  public setSupplyContext(rawCnpj: string, ctx: SupplierSupplyContext): RegisteredSupplier | null {
+    this.ensureLoaded();
+    const digits = cleanCnpjDigits(rawCnpj);
+    const sup = this.suppliers[digits];
+    if (!sup) return null;
+    sup.supplyContext = ctx;
+    // Adiciona palavras-chave da explicação às tags para melhorar o benchmarking futuro
+    const words = tokenize(ctx.description).slice(0, 4);
+    const tagSet = new Set(sup.tags || []);
+    for (const w of words) {
+      tagSet.add(w.charAt(0).toUpperCase() + w.slice(1));
+    }
+    sup.tags = Array.from(tagSet).slice(0, 15);
     this.save();
     return sup;
   }
@@ -467,8 +514,10 @@ class SupplierRegistryManager {
         reasons.push(`mesmo ramo/CNAE (${sup.mainCnaeCode})`);
       }
 
-      // 3. Match textual com descrição de CNAE ou tags
-      const cnaeTagsText = normalizeStr(`${sup.mainCnaeDescription} ${sup.tags.join(' ')}`);
+      // 3. Match textual com descrição de CNAE, tags ou contexto de fornecimento explicado pelo usuário
+      const cnaeTagsText = normalizeStr(
+        `${sup.mainCnaeDescription} ${sup.tags.join(' ')} ${sup.supplyContext?.description || ''}`
+      );
       const matchedCnaeTokens = queryTokens.filter((t) => cnaeTagsText.includes(t));
       if (matchedCnaeTokens.length > 0) {
         score += matchedCnaeTokens.length * 4;
@@ -527,12 +576,18 @@ class SupplierRegistryManager {
         s.annualSpend2026Brl && s.annualSpend2026Brl > 0
           ? ` | Volume faturado 2026: ${fmtBrl(s.annualSpend2026Brl)}`
           : '';
+      const supplyCtxLine = s.supplyContext?.description
+        ? `\n   • Contexto de Fornecimento (explicado pela BrSuper): [${s.supplyContext.supplyNature}] ${s.supplyContext.description}` +
+          (s.supplyContext.aiTaxAnalysis?.summary
+            ? `\n   • Diagnóstico Tributário Prévio: ${s.supplyContext.aiTaxAnalysis.summary}`
+            : '')
+        : '';
 
       return (
         `${idx + 1}. ${s.legalName}${s.tradeName ? ` (${s.tradeName})` : ''} | CNPJ: ${s.cnpjFormatted}\n` +
         `   • UF: ${s.municipality}/${s.uf} | Regime: ${s.inferredCurrentRegime} | Eficiência BrSuper: ${s.efficiencyRating.toUpperCase()}${spend2026Str}\n` +
         `   • Motivo da pertinência: ${matchReason}\n` +
-        `   • CNAE: ${s.mainCnaeCode} — ${s.mainCnaeDescription}\n` +
+        `   • CNAE: ${s.mainCnaeCode} — ${s.mainCnaeDescription}${supplyCtxLine}\n` +
         `   • Últimas cotações registradas:\n${latestQuotes}`
       );
     });

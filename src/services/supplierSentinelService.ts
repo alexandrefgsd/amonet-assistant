@@ -9,7 +9,12 @@ import {
   SupplierTaxProfile,
   CnpjRegularityLevel,
 } from './supplierTaxLookup.js';
-import { supplierRegistry, TaxEfficiencyRating } from './supplierRegistry.js';
+import {
+  supplierRegistry,
+  TaxEfficiencyRating,
+  SupplierSupplyContext,
+  SupplyNatureType,
+} from './supplierRegistry.js';
 import { intercompanyManager, IntercompanyEntity, IntercompanyRole } from './intercompanyManager.js';
 import { googleDriveService } from './googleDriveService.js';
 import { runGeminiInteraction } from '../ai/geminiClient.js';
@@ -99,6 +104,7 @@ export interface SentinelSupplierEntry {
   efficiencyRating?: TaxEfficiencyRating;
 
   // Diagnóstico Sentinela 2027
+  supplyContext?: SupplierSupplyContext;
   flags: string[];
   severity: SentinelSeverity;
   workstream: SentinelWorkstream;
@@ -128,6 +134,32 @@ export interface SentinelDatasetState {
 
 const SENTINEL_FILE = path.join(config.dataDir, 'amonet_supplier_sentinel.json');
 const EXCLUSIONS_FILE = path.join(config.dataDir, 'amonet_sentinel_exclusions.json');
+const SUPPLY_CONTEXTS_FILE = path.join(config.dataDir, 'amonet_supply_contexts.json');
+
+const SUPPLY_NATURE_LABELS: Record<SupplyNatureType, string> = {
+  produto_insumo_rede: 'Produto / Insumo Direto de Rede Telecom',
+  ativo_imobilizado: 'Ativo Imobilizado / Equipamentos / Frota',
+  servico_tecnico_rede: 'Serviço Técnico / Rede / Engenharia / TI',
+  servico_consultoria_adm: 'Serviço Profissional / Consultoria / Jurídico / Contábil / M&A',
+  software_saas_licenca: 'Software / SaaS / Nuvem / Link IP / SVA',
+  locacao_imovel_torre: 'Locação de Imóvel / Torre / Poste / Veículo / Equipamento',
+  uso_consumo_adm: 'Material de Uso e Consumo / Administrativo / Benefícios',
+  outros: 'Outros Bens ou Serviços',
+};
+
+function parseJsonObjectSafe(raw: string): any | null {
+  const cleaned = (raw || '').trim();
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : cleaned;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
 
 const SEED_EXCLUSIONS: SentinelExclusionRule[] = [
   {
@@ -463,6 +495,8 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
 
   // Pessoa Física (CPF) ou Sem Documento (Informal)
   if (entry.entityCategory === 'fornecedor_pf_informal') {
+    const pfAi = entry.supplyContext?.aiTaxAnalysis;
+    if (entry.supplyContext?.description) flags.add('CONTEXTO_EXPLICADO');
     if (entry.documentType === 'missing_document') {
       flags.add('SEM_DOCUMENTO_ERP');
     } else {
@@ -486,14 +520,19 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
 
     entry.workstream = 'frente_3_mei_pf_informais';
     // Em 2027, compras/serviços de PF não geram crédito de CBS/IBS (além de INSS patronal 20% em serviços RPA)
-    entry.estimatedTaxOpportunity2027Brl = isLikelyPartnerOrTransfer
-      ? 0
-      : Number((entry.annualSpend2026Brl * 0.1).toFixed(2));
-    entry.recommendedAction = isLikelyPartnerOrTransfer
-      ? 'Alto volume em CPF (> R$ 1M): confirmar se trata de sócio/distribuição de lucros/aluguel ou fornecedor operacional PF. Se operacional, formalizar em PJ ou validar retenções (INSS/IRRF).'
-      : entry.documentType === 'missing_document'
-      ? 'Fornecedor SEM CPF/CNPJ no ERP: identificar documento fiscal, exigir NF/formalização PJ antes de 2027 ou substituir por fornecedor regular.'
-      : 'Fornecedor Pessoa Física (CPF): em 2027 não gera crédito de CBS/IBS e serviços PF sofrem risco de INSS patronal (20%). Avaliar formalização PJ (Regime Normal) ou substituição.';
+    entry.estimatedTaxOpportunity2027Brl =
+      pfAi && Number.isFinite(pfAi.estimatedOpportunity2027Brl)
+        ? Number(Math.max(0, pfAi.estimatedOpportunity2027Brl).toFixed(2))
+        : isLikelyPartnerOrTransfer
+        ? 0
+        : Number((entry.annualSpend2026Brl * 0.1).toFixed(2));
+    entry.recommendedAction =
+      pfAi?.recommendedAction ||
+      (isLikelyPartnerOrTransfer
+        ? 'Alto volume em CPF (> R$ 1M): confirmar se trata de sócio/distribuição de lucros/aluguel ou fornecedor operacional PF. Se operacional, formalizar em PJ ou validar retenções (INSS/IRRF).'
+        : entry.documentType === 'missing_document'
+        ? 'Fornecedor SEM CPF/CNPJ no ERP: identificar documento fiscal, exigir NF/formalização PJ antes de 2027 ou substituir por fornecedor regular.'
+        : 'Fornecedor Pessoa Física (CPF): em 2027 não gera crédito de CBS/IBS e serviços PF sofrem risco de INSS patronal (20%). Avaliar formalização PJ (Regime Normal) ou substituição.');
     return;
   }
 
@@ -539,15 +578,32 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
   }
 
   // 3. Simples Nacional — PRINCIPAL ALAVANCA DA REFORMA TRIBUTÁRIA 2027 (LC 214/2025)
+  const ctx = entry.supplyContext;
+  const aiCtx = ctx?.aiTaxAnalysis;
+  const isPureServiceNature =
+    ctx?.supplyNature === 'servico_tecnico_rede' ||
+    ctx?.supplyNature === 'servico_consultoria_adm' ||
+    ctx?.supplyNature === 'software_saas_licenca' ||
+    ctx?.supplyNature === 'locacao_imovel_torre';
+  const difalAppliesByContext =
+    aiCtx !== undefined ? aiCtx.difalApplies : !isPureServiceNature;
+
+  if (ctx?.description) {
+    flags.add('CONTEXTO_EXPLICADO');
+  }
+
   if (entry.simplesOptant === true) {
     flags.add('SIMPLES_NACIONAL_CBS_2027');
-    if (entry.uf && entry.uf !== 'MG') {
+    if (entry.uf && entry.uf !== 'MG' && difalAppliesByContext) {
       flags.add('FORA_DE_MG_DIFAL');
     }
     entry.flags = Array.from(flags);
     entry.workstream = 'frente_2_simples_cbs_2027';
     // Em 2027 (CBS plena) + transição IBS, compras de Simples no DAS perdem ~6% a 10% de crédito efetivo para Lucro Real
-    entry.estimatedTaxOpportunity2027Brl = Number((entry.annualSpend2026Brl * 0.065).toFixed(2));
+    entry.estimatedTaxOpportunity2027Brl =
+      aiCtx && Number.isFinite(aiCtx.estimatedOpportunity2027Brl)
+        ? Number(Math.max(0, aiCtx.estimatedOpportunity2027Brl).toFixed(2))
+        : Number((entry.annualSpend2026Brl * 0.065).toFixed(2));
 
     if (entry.annualSpend2026Brl >= 100000) {
       entry.severity = 'critico';
@@ -560,26 +616,31 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
     }
 
     entry.recommendedAction =
-      `FORÇA-TAREFA 2027 (Simples Nacional${entry.uf && entry.uf !== 'MG' ? ` + fora de MG: ${entry.uf}` : ''}): ` +
-      `Em 01/01/2027 (LC 214/2025), se mantiver CBS/IBS no DAS, transfere crédito mínimo à AS Informática S.A. (Lucro Real). ` +
-      `Negociar (1) adesão ao recolhimento regular "por fora" de CBS/IBS, (2) desconto compensatório mínimo (~7%–10%), ou (3) substituição por fornecedor Lucro Real/Presumido em MG.`;
+      aiCtx?.recommendedAction ||
+      `FORÇA-TAREFA 2027 (Simples Nacional${entry.uf && entry.uf !== 'MG' && difalAppliesByContext ? ` + fora de MG: ${entry.uf}` : ''}): ` +
+        `Em 01/01/2027 (LC 214/2025), se mantiver CBS/IBS no DAS, transfere crédito mínimo à AS Informática S.A. (Lucro Real). ` +
+        `Negociar (1) adesão ao recolhimento regular "por fora" de CBS/IBS, (2) desconto compensatório mínimo (~7%–10%), ou (3) substituição por fornecedor Lucro Real/Presumido em MG.`;
     return;
   }
 
-  // 4. Regime Normal (Lucro Real ou Presumido) fora de MG → DIFAL-MG Base Dupla
-  if (entry.uf && entry.uf !== 'MG' && entry.auditStatus === 'audited') {
+  // 4. Regime Normal (Lucro Real ou Presumido) fora de MG → DIFAL-MG Base Dupla (apenas quando envolve mercadoria/ativo!)
+  if (entry.uf && entry.uf !== 'MG' && entry.auditStatus === 'audited' && difalAppliesByContext) {
     flags.add('FORA_DE_MG_DIFAL');
     entry.flags = Array.from(flags);
     entry.workstream = 'frente_4_difal_interestadual';
-    // DIFAL-MG em base dupla (~7,32% para alíquota 12% ou ~17,07% importados 4%) impacta mercadorias de uso/consumo e ativo
-    entry.estimatedTaxOpportunity2027Brl = Number((entry.annualSpend2026Brl * 0.04).toFixed(2));
+    entry.estimatedTaxOpportunity2027Brl =
+      aiCtx && Number.isFinite(aiCtx.estimatedOpportunity2027Brl)
+        ? Number(Math.max(0, aiCtx.estimatedOpportunity2027Brl).toFixed(2))
+        : Number((entry.annualSpend2026Brl * 0.04).toFixed(2));
     entry.severity =
       entry.annualSpend2026Brl >= 250000 ? 'alto' : entry.annualSpend2026Brl >= 30000 ? 'medio' : 'baixo';
-    entry.recommendedAction = `Regime Normal (${entry.inferredCurrentRegime || 'Lucro Real/Presumido'}) sediado em ${entry.uf}: gera crédito cheio de PIS/COFINS/CBS, porém compras de mercadorias/ativo sofrem DIFAL-MG em base dupla. Avaliar filial mineira do fornecedor ou cláusula de equalização de custo efetivo.`;
+    entry.recommendedAction =
+      aiCtx?.recommendedAction ||
+      `Regime Normal (${entry.inferredCurrentRegime || 'Lucro Real/Presumido'}) sediado em ${entry.uf}: gera crédito cheio de PIS/COFINS/CBS, porém compras de mercadorias/ativo sofrem DIFAL-MG em base dupla. Avaliar filial mineira do fornecedor ou cláusula de equalização de custo efetivo.`;
     return;
   }
 
-  // 5. Saneamento ERP apenas (duplicidade ou nome divergente em fornecedor MG Regular)
+  // 5. Saneamento ERP apenas (duplicidade ou nome divergente em fornecedor MG Regular ou Serviço Interestadual sem DIFAL)
   if (
     flags.has('CNPJ_DUPLICADO_ERP') ||
     flags.has('RAZAO_SOCIAL_DIVERGENTE_MESMO_CNPJ') ||
@@ -588,26 +649,35 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
     entry.flags = Array.from(flags);
     entry.severity = flags.has('RAZAO_SOCIAL_DIVERGENTE_MESMO_CNPJ') ? 'alto' : 'medio';
     entry.workstream = 'frente_5_saneamento_erp';
-    entry.estimatedTaxOpportunity2027Brl = 0;
+    entry.estimatedTaxOpportunity2027Brl =
+      aiCtx && Number.isFinite(aiCtx.estimatedOpportunity2027Brl)
+        ? Number(Math.max(0, aiCtx.estimatedOpportunity2027Brl).toFixed(2))
+        : 0;
     entry.recommendedAction =
-      'Fornecedor regular em MG, mas com inconsistência cadastral no ERP (duplicidade ou nome divergente da RFB). Unificar cadastro e atualizar razão social oficial.';
+      aiCtx?.recommendedAction ||
+      'Fornecedor regular, mas com inconsistência cadastral no ERP (duplicidade ou nome divergente da RFB). Unificar cadastro e atualizar razão social oficial.';
     return;
   }
 
-  // 6. Otimizado (Lucro Real / Presumido ATIVA em MG ou pendente de consulta)
+  // 6. Otimizado (Lucro Real / Presumido ATIVA em MG ou Serviço/Locação fora de MG sem DIFAL)
   entry.flags = Array.from(flags);
-  entry.severity = 'baixo';
+  entry.severity = aiCtx && aiCtx.estimatedOpportunity2027Brl >= 50000 ? 'medio' : 'baixo';
   entry.workstream = 'conformidade_otimizada';
-  entry.estimatedTaxOpportunity2027Brl = 0;
+  entry.estimatedTaxOpportunity2027Brl =
+    aiCtx && Number.isFinite(aiCtx.estimatedOpportunity2027Brl)
+      ? Number(Math.max(0, aiCtx.estimatedOpportunity2027Brl).toFixed(2))
+      : 0;
   entry.recommendedAction =
-    entry.auditStatus === 'audited'
-      ? `Fornecedor eficiente (${entry.inferredCurrentRegime || 'Regime Normal'} em MG, ATIVA): aproveitar integralmente créditos de PIS/COFINS (2026) → CBS/IBS (2027) e validar cláusula de transição contratual.`
-      : 'Aguardando consulta automática na Receita Federal...';
+    aiCtx?.recommendedAction ||
+    (entry.auditStatus === 'audited'
+      ? `Fornecedor eficiente (${entry.inferredCurrentRegime || 'Regime Normal'}${entry.uf ? ` • ${entry.uf}` : ''}, ATIVA): aproveitar integralmente créditos de PIS/COFINS (2026) → CBS/IBS (2027) e validar cláusula de transição contratual.`
+      : 'Aguardando consulta automática na Receita Federal...');
 }
 
 class SupplierSentinelService {
   private dataset: SentinelDatasetState | null = null;
   private exclusions: SentinelExclusionRule[] = [];
+  private supplyContexts: Record<string, SupplierSupplyContext> = {};
   private loaded = false;
   private isScanning = false;
   private stopRequested = false;
@@ -627,6 +697,12 @@ class SupplierSentinelService {
         this.exclusions = SEED_EXCLUSIONS.map((x) => ({ ...x }));
         this.saveExclusions();
       }
+      if (fs.existsSync(SUPPLY_CONTEXTS_FILE)) {
+        const parsedCtx = JSON.parse(fs.readFileSync(SUPPLY_CONTEXTS_FILE, 'utf-8'));
+        if (parsedCtx && typeof parsedCtx === 'object') {
+          this.supplyContexts = parsedCtx;
+        }
+      }
       if (fs.existsSync(SENTINEL_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(SENTINEL_FILE, 'utf-8'));
         if (parsed && Array.isArray(parsed.entries)) {
@@ -639,6 +715,21 @@ class SupplierSentinelService {
     } catch (err) {
       console.warn('[Sentinel] Aviso ao carregar amonet_supplier_sentinel.json:', err);
     }
+  }
+
+  private saveSupplyContexts(): void {
+    try {
+      if (!fs.existsSync(config.dataDir)) fs.mkdirSync(config.dataDir, { recursive: true });
+      fs.writeFileSync(SUPPLY_CONTEXTS_FILE, JSON.stringify(this.supplyContexts, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[Sentinel] Erro ao persistir contextos de fornecimento:', err);
+    }
+  }
+
+  private getSupplyContextKey(params: { normalizedDocument?: string; erpName?: string }): string {
+    const doc = cleanCnpjDigits(params.normalizedDocument || '');
+    if (doc) return `doc:${doc}`;
+    return `name:${normalizeStr(params.erpName || '')}`;
   }
 
   private saveExclusions(): void {
@@ -670,6 +761,14 @@ class SupplierSentinelService {
     if (!this.dataset) return false;
     let changed = false;
     for (const entry of this.dataset.entries) {
+      const ctxKey = this.getSupplyContextKey(entry);
+      const savedCtx = this.supplyContexts[ctxKey];
+      if (savedCtx && !entry.supplyContext) {
+        entry.supplyContext = savedCtx;
+        evaluateSentinelRisk(entry);
+        changed = true;
+      }
+
       const excl = this.findMatchingExclusion(entry);
       if (excl) {
         if (entry.entityCategory !== 'excluido_analise') {
@@ -878,6 +977,186 @@ class SupplierSentinelService {
     return { entity, affectedCount };
   }
 
+  /**
+   * Permite ao usuário "explicar" para a Amonet qual produto ou serviço um fornecedor fornece à BrSuper,
+   * executando imediatamente uma reanálise tributária (2026 + Reforma Tributária 2027) com esse contexto
+   * e gravando o aprendizado no Sentinela e na Base de Fornecedores.
+   */
+  public async explainSupplierAndReanalyze(params: {
+    entryId?: string;
+    cnpj?: string;
+    supplyNature: SupplyNatureType;
+    description: string;
+    actor?: string;
+  }): Promise<{
+    supplyContext: SupplierSupplyContext;
+    entry: SentinelSupplierEntry | null;
+    supplierUpdated: boolean;
+  }> {
+    this.ensureLoaded();
+    const cleanDesc = (params.description || '').trim();
+    if (!cleanDesc) {
+      throw new Error('Descreva o produto ou serviço que este fornecedor fornece à BrSuper.');
+    }
+
+    let entry: SentinelSupplierEntry | null = null;
+    if (params.entryId && this.dataset) {
+      entry = this.dataset.entries.find((e) => e.id === params.entryId) || null;
+    }
+    const cnpjDigits = cleanCnpjDigits(params.cnpj || (entry?.documentType === 'valid_cnpj' ? entry.normalizedDocument : ''));
+    if (!entry && cnpjDigits && this.dataset) {
+      entry = this.dataset.entries.find((e) => e.normalizedDocument === cnpjDigits) || null;
+    }
+
+    let registered = cnpjDigits ? supplierRegistry.getSupplier(cnpjDigits) : undefined;
+    // Se for CNPJ ainda não consultado na RFB, consulta agora para ter o contexto completo
+    if (cnpjDigits && isValidCnpj(cnpjDigits) && !registered) {
+      try {
+        const profile = await supplierTaxLookup.lookupCnpj(cnpjDigits, { forceRefresh: false });
+        const regRes = supplierRegistry.registerOrUpdateFromProfile(profile, {
+          channel: 'web_panel',
+          consultedBy: params.actor || 'Contexto de Fornecimento',
+          incrementConsultation: false,
+          annualSpend2026Brl: entry?.annualSpend2026Brl,
+        });
+        registered = regRes.supplier || undefined;
+        if (entry) {
+          this.applyRfbProfileToEntry(entry, profile, false);
+        }
+      } catch {}
+    }
+
+    if (!entry && !registered) {
+      throw new Error('Fornecedor não localizado no Sentinela nem na Base de Fornecedores.');
+    }
+
+    const legalName = entry?.rfbLegalName || registered?.legalName || entry?.erpName || 'Fornecedor';
+    const docLabel = entry?.formattedDocument || registered?.cnpjFormatted || 'N/D';
+    const uf = entry?.uf || registered?.uf || 'N/D';
+    const regStatus = entry?.registrationStatus || registered?.registrationStatus || 'N/D';
+    const regime =
+      entry?.inferredCurrentRegime ||
+      registered?.inferredCurrentRegime ||
+      (entry?.entityCategory === 'fornecedor_pf_informal' ? 'Pessoa Física (CPF) / Informal' : 'Indeterminado');
+    const cnae = entry?.mainCnaeCode
+      ? `${entry.mainCnaeCode} — ${entry.mainCnaeDescription}`
+      : registered?.mainCnaeCode
+      ? `${registered.mainCnaeCode} — ${registered.mainCnaeDescription}`
+      : 'Não informado';
+    const spend2026 = entry?.annualSpend2026Brl ?? registered?.annualSpend2026Brl ?? 0;
+    const natureLabel = SUPPLY_NATURE_LABELS[params.supplyNature] || SUPPLY_NATURE_LABELS.outros;
+
+    const systemInstruction = `Você é a **Amonet**, especialista tributária sênior da **AS Informática S.A. (BrSuper)** — empresa de Telecomunicações (SCM + SVA), sediada em **Minas Gerais (MG)**, tributada pelo **Lucro Real (Não-Cumulativo)**.
+
+Analise tributariamente um fornecedor específico considerando EXATAMENTE o produto/serviço que o gestor explicou abaixo.
+
+REGRAS TÉCNICAS RIGOROSAS:
+1. **DIFAL-MG (Base Dupla):** SÓ se aplica a **mercadorias/bens físicos** (insumos, uso/consumo ou ativo imobilizado) adquiridos de fornecedor **fora de MG**. Serviços puros (consultoria, jurídico, M&A, manutenção, software/SaaS, locação de imóvel/torre/veículo) **NÃO têm DIFAL-MG** (` + '`difalApplies: false`' + `)!
+2. **Créditos em 2026 (Lucro Real):**
+   - PIS/COFINS (9,25%): gera crédito em insumos diretos da rede Telecom (fibra, manutenção técnica de rede, energia de POP, aluguel de imóvel/torre/equipamento PJ, software essencial à prestação SCM, depreciação de ativo de rede). NÃO gera crédito em uso/consumo administrativo puro nem em pagamentos a Pessoa Física (PF).
+   - ICMS / CIAP (1/48): apenas sobre ativo/insumo vinculado à fatia SCM tributada pelo ICMS.
+   - Serviços tomados: citar retenções obrigatórias (IRRF, CSRF 4,65%, INSS 11%, ISS) e dispensa para optantes do Simples.
+3. **Reforma Tributária 2027 (LC 214/2025 — CBS plena em 01/01/2027):**
+   - Não-cumulatividade ampla (crédito financeiro inclusive em despesas administrativas/serviços/locação PJ!), desde que o fornecedor destaque/recolha CBS.
+   - Se o fornecedor for **Simples Nacional** no DAS (sem recolhimento "por fora"), transfere crédito mínimo → perda estimada ~6% a 9% do valor anual em 2027.
+   - Se for **MEI** ou **Pessoa Física (CPF)** → zero crédito de CBS/IBS em 2027 (+ risco INSS patronal 20% em serviços PF e risco de estouro de teto MEI R$ 81k).
+   - Se for **Lucro Real ou Lucro Presumido** (regular) → crédito integral de CBS em 2027 (e se for serviço puro de outro estado, NÃO há perda de DIFAL!).
+4. Calcule ` + '`estimatedOpportunity2027Brl`' + ` de forma realista e conservadora em Reais com base no volume 2026 informado (0 se já for eficiente/otimizado).`;
+
+    const prompt = `DADOS DO FORNECEDOR:
+- Nome / Razão Social: ${legalName}
+- CPF/CNPJ: ${docLabel}
+- UF: ${uf} | Situação Cadastral RFB: ${regStatus}
+- Regime Tributário Identificado: ${regime}
+- CNAE Principal: ${cnae}
+- Volume Total Faturado para a BrSuper em 2026: R$ ${spend2026.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+
+EXPLICAÇÃO DO GESTOR SOBRE O QUE ESTE FORNECEDOR FORNECE À BRSUPER:
+- Natureza selecionada: ${natureLabel} (${params.supplyNature})
+- Descrição detalhada: "${cleanDesc}"
+
+Retorne ESTRITAMENTE um objeto JSON válido (sem texto fora do JSON):
+{
+  "summary": "Síntese executiva em 1-2 frases considerando exatamente o que ele fornece, regime e UF.",
+  "taxRegimeImpact2026": "Impacto tributário em 2026 (créditos PIS/COFINS/ICMS/CIAP, DIFAL ou retenções aplicáveis a este objeto).",
+  "taxReformImpact2027": "Impacto exato na virada 01/01/2027 (CBS/IBS - LC 214/2025) para este fornecedor e este serviço/produto.",
+  "difalApplies": true ou false,
+  "creditEligible2026": true ou false,
+  "creditEligible2027": true ou false,
+  "estimatedOpportunity2027Brl": numero >= 0 (0 se já otimizado),
+  "recommendedAction": "Ação prática e direta (1 a 2 frases) para Compras/Fiscal da BrSuper sobre este fornecedor para 2026/2027."
+}`;
+
+    const aiRes = await runGeminiInteraction({
+      moduleId: 'tax-supplier-analysis',
+      model: config.geminiModel,
+      systemInstruction,
+      prompt,
+      enableGoogleSearch: false,
+      thinkingLevel: 'medium',
+      label: `Reanálise com Contexto de Fornecimento — ${legalName}`,
+    });
+
+    const parsed = parseJsonObjectSafe(aiRes.text) || {};
+    const isServiceDefault =
+      params.supplyNature === 'servico_tecnico_rede' ||
+      params.supplyNature === 'servico_consultoria_adm' ||
+      params.supplyNature === 'software_saas_licenca' ||
+      params.supplyNature === 'locacao_imovel_torre';
+
+    const supplyContext: SupplierSupplyContext = {
+      supplyNature: params.supplyNature || 'outros',
+      description: cleanDesc,
+      updatedBy: params.actor || 'Painel Web',
+      updatedAt: new Date().toISOString(),
+      aiTaxAnalysis: {
+        summary: String(parsed.summary || `Contexto registrado (${natureLabel}): ${cleanDesc}`).trim(),
+        taxRegimeImpact2026: String(parsed.taxRegimeImpact2026 || 'Avaliar créditos e retenções conforme regime RFB.').trim(),
+        taxReformImpact2027: String(parsed.taxReformImpact2027 || 'Avaliar transferência de crédito CBS/IBS na LC 214/2025.').trim(),
+        difalApplies: typeof parsed.difalApplies === 'boolean' ? parsed.difalApplies : !isServiceDefault && uf !== 'MG',
+        creditEligible2026: typeof parsed.creditEligible2026 === 'boolean' ? parsed.creditEligible2026 : true,
+        creditEligible2027: typeof parsed.creditEligible2027 === 'boolean' ? parsed.creditEligible2027 : true,
+        estimatedOpportunity2027Brl: Number.isFinite(Number(parsed.estimatedOpportunity2027Brl))
+          ? Math.max(0, Number(Number(parsed.estimatedOpportunity2027Brl).toFixed(2)))
+          : 0,
+        recommendedAction: String(
+          parsed.recommendedAction || `Manter acompanhamento tributário considerando o fornecimento de ${cleanDesc}.`
+        ).trim(),
+        analyzedAt: new Date().toISOString(),
+      },
+    };
+
+    // 1. Persistir no mapa permanente de contextos (sobrevive a novas importações CSV!)
+    const ctxKey = this.getSupplyContextKey({
+      normalizedDocument: cnpjDigits || entry?.normalizedDocument,
+      erpName: entry?.erpName || registered?.legalName,
+    });
+    this.supplyContexts[ctxKey] = supplyContext;
+    this.saveSupplyContexts();
+
+    // 2. Atualizar na Base de Fornecedores Externos (para WhatsApp & Benchmarking futuro!)
+    let supplierUpdated = false;
+    if (cnpjDigits) {
+      const upd = supplierRegistry.setSupplyContext(cnpjDigits, supplyContext);
+      supplierUpdated = Boolean(upd);
+      if (supplierUpdated) {
+        sseManager.broadcast('suppliers:updated', {
+          totalSuppliers: supplierRegistry.listSuppliers().length,
+        });
+      }
+    }
+
+    // 3. Atualizar no Sentinela e recalcular risco, frente, DIFAL e oportunidade 2027!
+    if (entry) {
+      entry.supplyContext = supplyContext;
+      evaluateSentinelRisk(entry);
+      this.save();
+      sseManager.broadcast('sentinel:updated', this.getProgressSnapshot());
+    }
+
+    return { supplyContext, entry, supplierUpdated };
+  }
+
   private save(): void {
     if (!this.dataset) return;
     try {
@@ -1049,6 +1328,10 @@ class SupplierSentinelService {
 
     const entries = Array.from(map.values()).sort((a, b) => b.annualSpend2026Brl - a.annualSpend2026Brl);
     for (const e of entries) {
+      const ctxKey = this.getSupplyContextKey(e);
+      if (this.supplyContexts[ctxKey]) {
+        e.supplyContext = this.supplyContexts[ctxKey];
+      }
       const excl = this.findMatchingExclusion(e);
       if (excl) {
         e.entityCategory = 'excluido_analise';

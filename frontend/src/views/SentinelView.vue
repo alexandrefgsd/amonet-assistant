@@ -469,10 +469,41 @@
                     </span>
                   </div>
                   <div class="text-[11px] text-slate-300 leading-snug">{{ row.recommendedAction }}</div>
+                  <div
+                    v-if="row.supplyContext?.description"
+                    class="mt-1.5 bg-violet-500/10 border border-violet-500/30 rounded-lg p-2 space-y-1 text-[11px]"
+                  >
+                    <div class="text-violet-200 font-semibold">
+                      🧠 Contexto: {{ row.supplyContext.description }}
+                    </div>
+                    <div v-if="row.supplyContext.aiTaxAnalysis" class="text-slate-300 space-y-0.5 text-[10px]">
+                      <div><strong>2026:</strong> {{ row.supplyContext.aiTaxAnalysis.taxRegimeImpact2026 }}</div>
+                      <div><strong>2027 (CBS/IBS):</strong> {{ row.supplyContext.aiTaxAnalysis.taxReformImpact2027 }}</div>
+                      <div class="flex flex-wrap gap-1.5 pt-0.5">
+                        <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700">
+                          DIFAL-MG: {{ row.supplyContext.aiTaxAnalysis.difalApplies ? '⚠️ Sim' : '✅ Não' }}
+                        </span>
+                        <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700">
+                          Crédito 2026: {{ row.supplyContext.aiTaxAnalysis.creditEligible2026 ? '✅ Sim' : '❌ Não' }}
+                        </span>
+                        <span class="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700">
+                          Crédito 2027: {{ row.supplyContext.aiTaxAnalysis.creditEligible2027 ? '✅ Sim' : '❌ Não' }}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </td>
 
                 <td class="p-3 text-right whitespace-nowrap">
                   <div class="flex flex-col items-end gap-1">
+                    <button
+                      v-if="row.entityCategory !== 'excluido_analise'"
+                      @click="openExplainModal(row)"
+                      class="px-2.5 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 border border-violet-500/45 text-[11px] font-bold cursor-pointer"
+                      title="Explicar para a Amonet qual produto ou serviço este fornecedor fornece e reanalisar com este contexto"
+                    >
+                      {{ row.supplyContext?.description ? '🧠 Editar Contexto' : '💬 Explicar' }}
+                    </button>
                     <button
                       v-if="row.documentType === 'valid_cnpj'"
                       @click="openCnpjCard(row.normalizedDocument)"
@@ -514,6 +545,90 @@
         </div>
       </div>
     </template>
+
+    <!-- Modal: Explicar Produto/Serviço para a Amonet -->
+    <div
+      v-if="explainModalRow"
+      class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="explainModalRow = null"
+    >
+      <div class="glass-panel rounded-2xl p-5 max-w-xl w-full space-y-4 border border-violet-500/45 max-h-[90vh] overflow-y-auto custom-scrollbar">
+        <div>
+          <h3 class="text-base font-extrabold text-white">💬 Explicar Fornecimento para a Amonet</h3>
+          <p class="text-xs text-slate-400 mt-1">
+            <strong class="text-white">{{ explainModalRow.rfbLegalName || explainModalRow.erpName }}</strong>
+            <span class="font-mono ml-1">({{ explainModalRow.formattedDocument }}{{ explainModalRow.uf ? ` • ${explainModalRow.uf}` : '' }})</span>
+            <span class="text-emerald-300 font-mono ml-2">2026: {{ formatBrl(explainModalRow.annualSpend2026Brl) }}</span>
+          </p>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Natureza Principal do Fornecimento para a BrSuper</label>
+            <select v-model="explainForm.supplyNature" class="w-full glass-input rounded-xl px-3 py-2 text-white">
+              <option value="produto_insumo_rede">📦 Produto / Insumo Direto de Rede Telecom (fibra, cabos, splitters)</option>
+              <option value="ativo_imobilizado">🖥️ Ativo Imobilizado / Equipamentos / Frota (OLT, ONU, veículos, geradores)</option>
+              <option value="servico_tecnico_rede">🛠️ Serviço Técnico / Manutenção de Rede / FTTH / Engenharia / TI</option>
+              <option value="servico_consultoria_adm">💼 Serviço Profissional / Consultoria / Jurídico / Contábil / M&A</option>
+              <option value="software_saas_licenca">☁️ Software / SaaS / Nuvem / Link IP / SVA</option>
+              <option value="locacao_imovel_torre">🏢 Locação de Imóvel / Torre / Poste / POP / Veículos</option>
+              <option value="uso_consumo_adm">🧾 Material de Uso e Consumo / Administrativo / Benefícios</option>
+              <option value="outros">🔖 Outros Bens ou Serviços</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Explique para a Amonet o que compramos / contratamos deste fornecedor</label>
+            <textarea
+              v-model="explainForm.description"
+              rows="3"
+              placeholder="Ex: Assessoria financeira e M&A para captação e estruturação de dívida (serviço puro, sem circulação de mercadoria) — ou: Fornece ONUs Wi-Fi 6 e roteadores para comodato de clientes em MG."
+              class="w-full glass-input rounded-xl p-3 text-white placeholder-slate-500"
+            ></textarea>
+          </div>
+
+          <!-- Resultado imediato da reanálise IA -->
+          <div v-if="explainResult?.aiTaxAnalysis" class="bg-slate-900/90 border border-emerald-500/40 rounded-xl p-3.5 space-y-2">
+            <div class="text-emerald-300 font-bold">🧠 Reanálise Tributária da Amonet (com seu contexto):</div>
+            <div class="text-slate-200">{{ explainResult.aiTaxAnalysis.summary }}</div>
+            <div class="text-[11px] text-slate-300"><strong>• 2026 (Lucro Real):</strong> {{ explainResult.aiTaxAnalysis.taxRegimeImpact2026 }}</div>
+            <div class="text-[11px] text-slate-300"><strong>• 2027 (CBS/IBS - LC 214/2025):</strong> {{ explainResult.aiTaxAnalysis.taxReformImpact2027 }}</div>
+            <div class="text-[11px] text-amber-200"><strong>• Ação Recomendada:</strong> {{ explainResult.aiTaxAnalysis.recommendedAction }}</div>
+            <div class="flex flex-wrap gap-2 pt-1 text-[11px]">
+              <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                DIFAL-MG: {{ explainResult.aiTaxAnalysis.difalApplies ? '⚠️ Sim' : '✅ Não' }}
+              </span>
+              <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                Crédito 2026: {{ explainResult.aiTaxAnalysis.creditEligible2026 ? '✅ Sim' : '❌ Não' }}
+              </span>
+              <span class="px-2 py-0.5 rounded bg-slate-800 border border-slate-700">
+                Crédito 2027: {{ explainResult.aiTaxAnalysis.creditEligible2027 ? '✅ Sim' : '❌ Não' }}
+              </span>
+              <span v-if="explainResult.aiTaxAnalysis.estimatedOpportunity2027Brl > 0" class="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 font-bold">
+                Oport. 2027: {{ formatBrl(explainResult.aiTaxAnalysis.estimatedOpportunity2027Brl) }}
+              </span>
+            </div>
+          </div>
+
+          <p class="text-[11px] text-slate-400">
+            A Amonet salva esta explicação permanentemente no Sentinela, na Base de Fornecedores e passa a usá-la em todas as análises futuras do WhatsApp e da Força-Tarefa 2027.
+          </p>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button @click="explainModalRow = null" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer">
+            Fechar
+          </button>
+          <button
+            @click="confirmExplain"
+            :disabled="explaining || !explainForm.description.trim()"
+            class="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-cyan-500 hover:from-violet-400 hover:to-cyan-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {{ explaining ? '🧠 Amonet reanalisando...' : '🧠 Salvar & Analisar com a Amonet' }}
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- Modal: Excluir da Análise -->
     <div
@@ -650,6 +765,10 @@ const excludeModalRow = ref<any>(null);
 const excludeForm = ref({ reasonType: 'socio_acionista', notes: '' });
 const groupModalRow = ref<any>(null);
 const groupForm = ref({ role: 'coligada_grupo', notes: '' });
+const explainModalRow = ref<any>(null);
+const explainForm = ref({ supplyNature: 'servico_consultoria_adm', description: '' });
+const explaining = ref(false);
+const explainResult = ref<any>(null);
 const manualExcl = ref({ document: '', name: '', reasonType: 'socio_acionista', notes: '' });
 
 let pollTimer: number | null = null;
@@ -684,6 +803,40 @@ function exclusionReasonText(reason: string) {
   if (reason === 'transferencia_interna') return 'Transferência Interna';
   if (reason === 'nao_fornecedor') return 'Não é Fornecedor';
   return 'Outro';
+}
+
+function openExplainModal(row: any) {
+  explainModalRow.value = row;
+  explainResult.value = row.supplyContext || null;
+  explainForm.value = {
+    supplyNature: row.supplyContext?.supplyNature || 'servico_consultoria_adm',
+    description: row.supplyContext?.description || '',
+  };
+}
+
+async function confirmExplain() {
+  if (!explainModalRow.value || !explainForm.value.description.trim()) return;
+  explaining.value = true;
+  errorBanner.value = '';
+  try {
+    const row = explainModalRow.value;
+    const res = await apiFetch('/api/sentinel/explain-supplier', {
+      method: 'POST',
+      body: JSON.stringify({
+        entryId: row.id,
+        cnpj: row.documentType === 'valid_cnpj' ? row.normalizedDocument : undefined,
+        supplyNature: explainForm.value.supplyNature,
+        description: explainForm.value.description.trim(),
+      }),
+    });
+    explainResult.value = res.supplyContext;
+    statusBanner.value = `🧠 Contexto salvo e fornecedor "${row.rfbLegalName || row.erpName}" reanalisado pela Amonet com sucesso!`;
+    await loadAll();
+  } catch (err: any) {
+    errorBanner.value = err?.message || 'Erro ao salvar contexto e reanalisar fornecedor.';
+  } finally {
+    explaining.value = false;
+  }
 }
 
 function openExcludeModal(row: any) {

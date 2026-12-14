@@ -246,6 +246,48 @@
             </div>
           </div>
 
+          <!-- Contexto de Fornecimento (Explicar à Amonet) -->
+          <div class="glass-card rounded-xl p-3.5 space-y-2.5 border border-violet-500/30">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="text-xs font-bold text-violet-200">🧠 Contexto de Fornecimento (O que este fornecedor vende/presta à BrSuper)</div>
+              <span v-if="selected.supplyContext?.updatedAt" class="text-[10px] text-slate-400">
+                Atualizado em {{ new Date(selected.supplyContext.updatedAt).toLocaleDateString('pt-BR') }}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+              <select v-model="supplyNatureInput" class="sm:col-span-5 glass-input rounded-lg px-2.5 py-1.5 text-white">
+                <option value="produto_insumo_rede">📦 Produto / Insumo de Rede Telecom</option>
+                <option value="ativo_imobilizado">🖥️ Ativo Imobilizado / Equipamentos</option>
+                <option value="servico_tecnico_rede">🛠️ Serviço Técnico / Rede / TI</option>
+                <option value="servico_consultoria_adm">💼 Consultoria / Jurídico / Contábil / M&A</option>
+                <option value="software_saas_licenca">☁️ Software / SaaS / Link IP / SVA</option>
+                <option value="locacao_imovel_torre">🏢 Locação Imóvel / Torre / Frota</option>
+                <option value="uso_consumo_adm">🧾 Uso e Consumo / Administrativo</option>
+                <option value="outros">🔖 Outros</option>
+              </select>
+              <input
+                v-model="supplyDescInput"
+                placeholder="Explique o produto ou serviço que a BrSuper compra deste fornecedor..."
+                class="sm:col-span-5 glass-input rounded-lg px-2.5 py-1.5 text-white"
+              />
+              <button
+                @click="explainSelectedSupplier"
+                :disabled="explainingSupplier || !supplyDescInput.trim()"
+                class="sm:col-span-2 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-bold py-1.5 cursor-pointer disabled:opacity-60"
+              >
+                {{ explainingSupplier ? '⏳...' : '🧠 Explicar' }}
+              </button>
+            </div>
+
+            <div v-if="selected.supplyContext?.aiTaxAnalysis" class="bg-slate-900/75 border border-slate-800 rounded-lg p-2.5 space-y-1 text-[11px] text-slate-200">
+              <div class="text-emerald-300 font-semibold">{{ selected.supplyContext.aiTaxAnalysis.summary }}</div>
+              <div><strong>2026:</strong> {{ selected.supplyContext.aiTaxAnalysis.taxRegimeImpact2026 }}</div>
+              <div><strong>2027 (CBS/IBS):</strong> {{ selected.supplyContext.aiTaxAnalysis.taxReformImpact2027 }}</div>
+              <div class="text-amber-200"><strong>Ação:</strong> {{ selected.supplyContext.aiTaxAnalysis.recommendedAction }}</div>
+            </div>
+          </div>
+
           <!-- Histórico de Cotações / Preços de Referência -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between">
@@ -330,6 +372,9 @@ const search = ref('');
 const effFilter = ref('all');
 const regimeFilter = ref('all');
 const notesInput = ref('');
+const supplyNatureInput = ref('servico_consultoria_adm');
+const supplyDescInput = ref('');
+const explainingSupplier = ref(false);
 const showQuoteForm = ref(false);
 const quoteForm = ref({
   itemDescription: '',
@@ -371,7 +416,32 @@ const filteredSuppliers = computed(() =>
 function selectSupplier(s: any) {
   selected.value = s;
   notesInput.value = s?.notes || '';
+  supplyNatureInput.value = s?.supplyContext?.supplyNature || 'servico_consultoria_adm';
+  supplyDescInput.value = s?.supplyContext?.description || '';
   showQuoteForm.value = false;
+}
+
+async function explainSelectedSupplier() {
+  if (!selected.value || !supplyDescInput.value.trim()) return;
+  explainingSupplier.value = true;
+  bannerMsg.value = '';
+  errorMsg.value = '';
+  try {
+    await apiFetch('/api/sentinel/explain-supplier', {
+      method: 'POST',
+      body: JSON.stringify({
+        cnpj: selected.value.cnpj,
+        supplyNature: supplyNatureInput.value,
+        description: supplyDescInput.value.trim(),
+      }),
+    });
+    bannerMsg.value = `🧠 Contexto de fornecimento salvo e reanalisado pela Amonet para ${selected.value.legalName}!`;
+    await loadSuppliers();
+  } catch (err: any) {
+    errorMsg.value = err?.message || 'Erro ao salvar contexto de fornecimento.';
+  } finally {
+    explainingSupplier.value = false;
+  }
 }
 
 async function loadSuppliers() {

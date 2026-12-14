@@ -1001,6 +1001,29 @@ ${
     }
   });
 
+  app.post('/api/sentinel/explain-supplier', async (req, res) => {
+    try {
+      const { entryId, cnpj, supplyNature, description } = req.body || {};
+      if (!description || !String(description).trim()) {
+        return res.status(400).json({ success: false, error: 'Informe a explicação do produto ou serviço fornecido.' });
+      }
+      const out = await supplierSentinelService.explainSupplierAndReanalyze({
+        entryId,
+        cnpj,
+        supplyNature: supplyNature || 'outros',
+        description: String(description),
+        actor: (req as any).user || 'Painel Web',
+      });
+      res.json({
+        success: true,
+        ...out,
+        overview: supplierSentinelService.getOverview(),
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
   app.post('/api/sentinel/taskforce-report', async (req, res) => {
     try {
       const notifyGroup = Boolean(req.body?.notifyGroup);

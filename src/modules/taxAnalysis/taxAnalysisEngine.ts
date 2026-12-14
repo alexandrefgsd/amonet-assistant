@@ -575,7 +575,19 @@ export async function runTaxSupplierAnalysis(input: TaxAnalysisInput): Promise<T
           ...consultedSupplierProfiles.map((p) => {
             const isGroup = intercompanyManager.isGroupOrIntercompanyCnpj(p.cnpj);
             const prefix = isGroup ? '[ENTIDADE DO GRUPO BRSUPER / INTERCOMPANY — NÃO É FORNECEDOR EXTERNO]\n' : '';
-            return prefix + supplierTaxLookup.formatSupplierProfileForPrompt(p);
+            const reg = !isGroup ? supplierRegistry.getSupplier(p.cnpj) : undefined;
+            const ctxSuffix = reg?.supplyContext?.description
+              ? `\n• CONTEXTO DE FORNECIMENTO EXPLICADO PELA BRSUPER (USAR OBRIGATORIAMENTE NA ANÁLISE): [${reg.supplyContext.supplyNature}] ${reg.supplyContext.description}` +
+                (reg.annualSpend2026Brl
+                  ? `\n• Volume Faturado 2026 com a BrSuper: R$ ${reg.annualSpend2026Brl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+                  : '') +
+                (reg.supplyContext.aiTaxAnalysis?.summary
+                  ? `\n• Diagnóstico Tributário Prévio Salvo: ${reg.supplyContext.aiTaxAnalysis.summary}`
+                  : '')
+              : reg?.annualSpend2026Brl
+              ? `\n• Volume Faturado 2026 com a BrSuper: R$ ${reg.annualSpend2026Brl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+              : '';
+            return prefix + supplierTaxLookup.formatSupplierProfileForPrompt(p) + ctxSuffix;
           }),
           '=== FIM DO DOSSIÊ RFB ===',
         ].join('\n\n')
