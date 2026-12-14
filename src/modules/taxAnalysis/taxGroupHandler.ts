@@ -17,6 +17,7 @@ import {
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../../services/supplierRegistry.js';
+import { supplierSentinelService } from '../../services/supplierSentinelService.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { googleDriveService } from '../../services/googleDriveService.js';
 
@@ -118,6 +119,7 @@ export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string)
     `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
     `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
     `• *#drive* — Exibe o link e status da pasta da Amonet no Google Drive (todos os arquivos e pareceres são arquivados automaticamente)\n` +
+    `• *#sentinela* — Exibe o resumo ao vivo do Sentinela de Fornecedores & Força-Tarefa 2027\n` +
     `• *#ajuda* — Exibe este guia\n` +
     `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
     `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
@@ -311,6 +313,34 @@ async function handleGroupCommand(
       `• *Resumo Radar:* ${radarCfg.lastRunSummary || 'Aguardando primeira varredura'}`;
 
     await sendWhatsAppText(groupJid, statusMsg, { quoted: msg, sock });
+    return true;
+  }
+
+  if (lower === '#sentinela' || lower === '#2027' || lower === '#forcatarefa') {
+    const ov: any = supplierSentinelService.getOverview();
+    if (!ov.hasDataset) {
+      await sendWhatsAppText(
+        groupJid,
+        `🛡️ *Sentinela de Fornecedores 2027 — ${config.agentName}*\n\nAinda não há base CSV importada. Importe a planilha na aba *Sentinela 2027* do Painel Web.`,
+        { quoted: msg, sock }
+      );
+      return true;
+    }
+    const fmt = (v: number) =>
+      `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const k = ov.kpis;
+    const p = ov.progress;
+    const textOut =
+      `🛡️ *Sentinela de Fornecedores & Força-Tarefa 2027 — ${config.agentName}*\n\n` +
+      `• *Auditoria RFB:* ${p.auditedCount}/${p.totalCommercialPjs} CNPJs (${p.percentComplete}%)${p.isScanning ? ' 🔄 _em andamento_' : ' ✅'}\n` +
+      `• *Volume Comercial 2026:* ${fmt(k.totalSpendCommercialBrl)} _(${k.nonCommercialCount} tributos/bancos/intercompany segregados)_\n` +
+      `• 🚨 *Inaptos/Baixados RFB:* ${k.irregularPjCount} (${fmt(k.irregularPjSpendBrl)})\n` +
+      `• 🔥 *Simples Nacional (exposição CBS 2027):* ${k.simplesPjCount} (${fmt(k.simplesPjSpendBrl)})\n` +
+      `• ⚠️ *MEIs:* ${k.meiPjCount} (${k.meiOverLimitCount} acima do teto R$ 81k!) | *PF/Informais:* ${k.pfInformalCount} (${fmt(k.pfInformalSpendBrl)})\n` +
+      `• 🧹 *Pendências ERP (duplicados/máscara/inválidos):* ${k.erpIssuesCount} registro(s)\n` +
+      `• 💰 *Potencial Estimado de Otimização 2027:* *${fmt(k.totalEstimatedOpportunity2027Brl)}*\n\n` +
+      `🌐 _Painel interativo completo em http://3.91.5.99:3334/sentinel_`;
+    await sendWhatsAppText(groupJid, textOut, { quoted: msg, sock });
     return true;
   }
 

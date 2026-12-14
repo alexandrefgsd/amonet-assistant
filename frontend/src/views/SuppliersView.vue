@@ -121,7 +121,10 @@
             </div>
             <div class="flex items-center justify-between text-[11px]">
               <span class="text-cyan-300 truncate">{{ s.inferredCurrentRegime }}</span>
-              <span class="text-slate-500 shrink-0">{{ s.quotes?.length || 0 }} cotação(ões)</span>
+              <span v-if="s.annualSpend2026Brl" class="text-emerald-300 font-mono shrink-0">
+                2026: R$ {{ Number(s.annualSpend2026Brl).toLocaleString('pt-BR', { maximumFractionDigits: 0 }) }}
+              </span>
+              <span v-else class="text-slate-500 shrink-0">{{ s.quotes?.length || 0 }} cotação(ões)</span>
             </div>
           </button>
         </div>

@@ -34,6 +34,7 @@ import {
 import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../services/supplierRegistry.js';
+import { supplierSentinelService } from '../services/supplierSentinelService.js';
 import { intercompanyManager } from '../services/intercompanyManager.js';
 import { tenderPromptManager } from '../modules/tenders/tenderPromptManager.js';
 import {
@@ -878,6 +879,139 @@ ${
     } catch (err: any) {
       res.status(500).json({ success: false, error: err?.message || String(err) });
     }
+  });
+
+  // ==============================================================
+  // AMBIENTE SENTINELA DE FORNECEDORES & FORÇA-TAREFA 2027
+  // ==============================================================
+  app.get('/api/sentinel/overview', (_req, res) => {
+    res.json(supplierSentinelService.getOverview());
+  });
+
+  app.get('/api/sentinel/entries', (req, res) => {
+    const workstream = typeof req.query.workstream === 'string' ? req.query.workstream : undefined;
+    const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+    const severity = typeof req.query.severity === 'string' ? req.query.severity : undefined;
+    const regime = typeof req.query.regime === 'string' ? req.query.regime : undefined;
+    const search = typeof req.query.search === 'string' ? req.query.search : undefined;
+    const onlyErpIssues = req.query.onlyErpIssues === 'true' || req.query.onlyErpIssues === '1';
+    const limit = parseInt(String(req.query.limit || '800'), 10) || 800;
+
+    res.json({
+      entries: supplierSentinelService.listEntries({
+        workstream,
+        category,
+        severity,
+        regime,
+        search,
+        onlyErpIssues,
+        limit,
+      }),
+      progress: supplierSentinelService.getProgressSnapshot(),
+    });
+  });
+
+  app.post('/api/sentinel/import-csv', async (req, res) => {
+    try {
+      const { csvContent, datasetName, autoStartScan } = req.body || {};
+      if (!csvContent || typeof csvContent !== 'string' || csvContent.trim().length < 10) {
+        return res.status(400).json({ success: false, error: 'Conteúdo CSV inválido ou vazio.' });
+      }
+      const out = await supplierSentinelService.importCsv({
+        csvContent,
+        datasetName: datasetName ? String(datasetName) : 'Fornecedores_2026_BrSuper',
+        importedBy: (req as any).user || 'Painel Web',
+        autoStartScan: autoStartScan !== false,
+      });
+      res.json({ success: true, summary: out.summary });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/sentinel/scan/start', (req, res) => {
+    const retryErrors = Boolean(req.body?.retryErrors);
+    supplierSentinelService.startBackgroundAudit(retryErrors).catch((err) => {
+      console.error('[API:/sentinel/scan/start] Erro:', err);
+    });
+    res.json({ success: true, progress: supplierSentinelService.getProgressSnapshot() });
+  });
+
+  app.post('/api/sentinel/scan/stop', (_req, res) => {
+    supplierSentinelService.stopBackgroundAudit();
+    res.json({ success: true, progress: supplierSentinelService.getProgressSnapshot() });
+  });
+
+  app.post('/api/sentinel/taskforce-report', async (req, res) => {
+    try {
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const report = await supplierSentinelService.generateTaskForce2027Report(
+        (req as any).user || 'Painel Web'
+      );
+      let sentToGroup = false;
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+        if (groupJid) {
+          const footer = report.driveWebViewLink ? `\n\n☁️ *Plano completo no Google Drive:* ${report.driveWebViewLink}` : '';
+          sentToGroup = await sendWhatsAppText(groupJid, `${report.markdownReport}${footer}`);
+        }
+      }
+      res.json({ success: true, report, sentToGroup });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/sentinel/export-csv', (_req, res) => {
+    const entries = supplierSentinelService.listEntries({ limit: 5000 });
+    const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const header = [
+      'Documento',
+      'Tipo_Doc',
+      'Categoria',
+      'Razao_ERP',
+      'Razao_RFB',
+      'UF',
+      'Situacao_RFB',
+      'Regime_Tributario',
+      'Optante_Simples',
+      'MEI',
+      'CNAE_Principal',
+      'Faturamento_2026_BRL',
+      'Oportunidade_2027_BRL',
+      'Severidade',
+      'Frente_Forca_Tarefa',
+      'Alertas_Flags',
+      'Acao_Recomendada',
+    ].join(';');
+
+    const rows = entries.map((e) =>
+      [
+        e.formattedDocument,
+        e.documentType,
+        e.entityCategory,
+        e.erpName,
+        e.rfbLegalName || '',
+        e.uf || '',
+        e.registrationStatus || '',
+        e.inferredCurrentRegime || '',
+        e.simplesOptant === true ? 'SIM' : e.simplesOptant === false ? 'NAO' : '',
+        e.meiOptant === true ? 'SIM' : e.meiOptant === false ? 'NAO' : '',
+        e.mainCnaeCode ? `${e.mainCnaeCode} - ${e.mainCnaeDescription}` : '',
+        e.annualSpend2026Brl.toFixed(2),
+        e.estimatedTaxOpportunity2027Brl.toFixed(2),
+        e.severity,
+        e.workstream,
+        e.flags.join(' | '),
+        e.recommendedAction,
+      ]
+        .map(esc)
+        .join(';')
+    );
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="Amonet_Sentinela_Fornecedores_2026_2027.csv"');
+    res.send('\uFEFF' + [header, ...rows].join('\r\n'));
   });
 
   // ==============================================================

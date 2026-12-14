@@ -445,6 +445,21 @@ class SupplierTaxLookupService {
     );
   }
 
+  public getCachedSupplier(rawCnpj: string): SupplierTaxProfile | undefined {
+    this.ensureLoaded();
+    const digits = cleanCnpjDigits(rawCnpj);
+    const cached = this.cache[digits];
+    if (
+      cached &&
+      cached.regularityLevel &&
+      Array.isArray(cached.regularityChecks) &&
+      Date.now() - new Date(cached.fetchedAt).getTime() < CACHE_TTL_MS
+    ) {
+      return { ...cached, fromCache: true };
+    }
+    return undefined;
+  }
+
   public async lookupCnpj(rawCnpj: string, options?: { forceRefresh?: boolean }): Promise<SupplierTaxProfile> {
     this.ensureLoaded();
     const digits = cleanCnpjDigits(rawCnpj);

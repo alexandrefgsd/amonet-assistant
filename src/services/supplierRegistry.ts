@@ -60,6 +60,7 @@ export interface RegisteredSupplier {
   strategicAlerts: string[];
   tags: string[];
   notes: string;
+  annualSpend2026Brl?: number;
   consultationsCount: number;
   quotes: SupplierQuoteEntry[];
   firstSeenAt: string;
@@ -236,6 +237,7 @@ class SupplierRegistryManager {
       channel?: 'whatsapp_group' | 'web_panel' | 'manual';
       consultedBy?: string;
       incrementConsultation?: boolean;
+      annualSpend2026Brl?: number;
     }
   ): { supplier: RegisteredSupplier | null; isNew: boolean; skippedAsGroupEntity?: boolean } {
     this.ensureLoaded();
@@ -287,6 +289,10 @@ class SupplierRegistryManager {
       strategicAlerts: profile.strategicAlertsForBrSuper || [],
       tags: Array.from(autoTags),
       notes: existing?.notes || '',
+      annualSpend2026Brl:
+        meta?.annualSpend2026Brl !== undefined
+          ? Number(meta.annualSpend2026Brl)
+          : existing?.annualSpend2026Brl,
       consultationsCount:
         (existing?.consultationsCount || 0) + (meta?.incrementConsultation === false ? 0 : 1),
       quotes: existing?.quotes || [],
@@ -517,9 +523,14 @@ class SupplierRegistryManager {
               .join('\n')
           : '     - Sem preço unitário gravado ainda (apenas perfil fiscal RFB cadastrado)';
 
+      const spend2026Str =
+        s.annualSpend2026Brl && s.annualSpend2026Brl > 0
+          ? ` | Volume faturado 2026: ${fmtBrl(s.annualSpend2026Brl)}`
+          : '';
+
       return (
         `${idx + 1}. ${s.legalName}${s.tradeName ? ` (${s.tradeName})` : ''} | CNPJ: ${s.cnpjFormatted}\n` +
-        `   • UF: ${s.municipality}/${s.uf} | Regime: ${s.inferredCurrentRegime} | Eficiência BrSuper: ${s.efficiencyRating.toUpperCase()}\n` +
+        `   • UF: ${s.municipality}/${s.uf} | Regime: ${s.inferredCurrentRegime} | Eficiência BrSuper: ${s.efficiencyRating.toUpperCase()}${spend2026Str}\n` +
         `   • Motivo da pertinência: ${matchReason}\n` +
         `   • CNAE: ${s.mainCnaeCode} — ${s.mainCnaeDescription}\n` +
         `   • Últimas cotações registradas:\n${latestQuotes}`

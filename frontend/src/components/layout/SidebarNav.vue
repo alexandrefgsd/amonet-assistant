@@ -50,6 +50,7 @@ const navItems = [
   { to: '/', icon: '🏛️', label: 'Visão Geral & WhatsApp' },
   { to: '/tax-analysis', icon: '⚖️', label: 'Análise Tributária' },
   { to: '/suppliers', icon: '🤝', label: 'Fornecedores' },
+  { to: '/sentinel', icon: '🛡️', label: 'Sentinela 2027' },
   { to: '/tax-radar', icon: '📡', label: 'Radar Tributário' },
   { to: '/tenders', icon: '🚨', label: 'Licitações PNCP' },
   { to: '/companies', icon: '🏢', label: 'Empresas & Regras' },
