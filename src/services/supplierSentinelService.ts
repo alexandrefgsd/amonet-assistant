@@ -10,7 +10,7 @@ import {
   CnpjRegularityLevel,
 } from './supplierTaxLookup.js';
 import { supplierRegistry, TaxEfficiencyRating } from './supplierRegistry.js';
-import { intercompanyManager } from './intercompanyManager.js';
+import { intercompanyManager, IntercompanyEntity, IntercompanyRole } from './intercompanyManager.js';
 import { googleDriveService } from './googleDriveService.js';
 import { runGeminiInteraction } from '../ai/geminiClient.js';
 import { sseManager } from '../server/sseManager.js';
@@ -30,7 +30,26 @@ export type SentinelEntityCategory =
   | 'fornecedor_exterior'
   | 'intercompany_grupo'
   | 'orgao_publico_tributo'
-  | 'instituicao_financeira';
+  | 'instituicao_financeira'
+  | 'excluido_analise';
+
+export type SentinelExclusionReason =
+  | 'socio_acionista'
+  | 'transferencia_interna'
+  | 'nao_fornecedor'
+  | 'outro';
+
+export interface SentinelExclusionRule {
+  id: string;
+  key: string;
+  normalizedDocument: string;
+  formattedDocument: string;
+  name: string;
+  reasonType: SentinelExclusionReason;
+  notes: string;
+  excludedBy: string;
+  excludedAt: string;
+}
 
 export type SentinelWorkstream =
   | 'frente_1_bloqueio_inidoneos'
@@ -108,6 +127,28 @@ export interface SentinelDatasetState {
 }
 
 const SENTINEL_FILE = path.join(config.dataDir, 'amonet_supplier_sentinel.json');
+const EXCLUSIONS_FILE = path.join(config.dataDir, 'amonet_sentinel_exclusions.json');
+
+const SEED_EXCLUSIONS: SentinelExclusionRule[] = [
+  {
+    id: 'excl-seed-amarildo',
+    key: 'doc:73262889687',
+    normalizedDocument: '73262889687',
+    formattedDocument: '732.628.896-87',
+    name: 'AMARILDO MAGELA DE OLIVEIRA',
+    reasonType: 'socio_acionista',
+    notes: 'Sócio majoritário da BrSuper — não é fornecedor/prestador operacional.',
+    excludedBy: 'Alexandre (Governança BrSuper)',
+    excludedAt: '2026-12-14T15:07:00.000Z',
+  },
+];
+
+function exclusionReasonLabel(reason: SentinelExclusionReason): string {
+  if (reason === 'socio_acionista') return 'Sócio / Acionista';
+  if (reason === 'transferencia_interna') return 'Transferência Interna / Mútuo';
+  if (reason === 'nao_fornecedor') return 'Não é Fornecedor/Prestador';
+  return 'Excluído Manualmente';
+}
 
 function normalizeStr(s: string): string {
   return (s || '')
@@ -356,6 +397,20 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
     )
   );
 
+  // Excluído explicitamente da análise (ex: sócio majoritário, movimentação não-fornecedor)
+  if (entry.entityCategory === 'excluido_analise') {
+    flags.add('EXCLUIDO_ANALISE');
+    entry.flags = Array.from(flags);
+    entry.estimatedTaxOpportunity2027Brl = 0;
+    entry.severity = 'baixo';
+    entry.workstream = 'conformidade_otimizada';
+    if (!entry.recommendedAction || !entry.recommendedAction.startsWith('Excluído da análise')) {
+      entry.recommendedAction =
+        'Excluído da análise do Sentinela (não considerado fornecedor/prestador). Pode ser restaurado a qualquer momento na Lista de Exclusão.';
+    }
+    return;
+  }
+
   // Não-comerciais (tributos, bancos, intercompany)
   if (
     entry.entityCategory === 'orgao_publico_tributo' ||
@@ -552,6 +607,7 @@ function evaluateSentinelRisk(entry: SentinelSupplierEntry): void {
 
 class SupplierSentinelService {
   private dataset: SentinelDatasetState | null = null;
+  private exclusions: SentinelExclusionRule[] = [];
   private loaded = false;
   private isScanning = false;
   private stopRequested = false;
@@ -562,15 +618,264 @@ class SupplierSentinelService {
     this.loaded = true;
     try {
       if (!fs.existsSync(config.dataDir)) fs.mkdirSync(config.dataDir, { recursive: true });
+      if (fs.existsSync(EXCLUSIONS_FILE)) {
+        const parsedExcl = JSON.parse(fs.readFileSync(EXCLUSIONS_FILE, 'utf-8'));
+        if (Array.isArray(parsedExcl)) {
+          this.exclusions = parsedExcl;
+        }
+      } else {
+        this.exclusions = SEED_EXCLUSIONS.map((x) => ({ ...x }));
+        this.saveExclusions();
+      }
       if (fs.existsSync(SENTINEL_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(SENTINEL_FILE, 'utf-8'));
         if (parsed && Array.isArray(parsed.entries)) {
           this.dataset = parsed;
+          if (this.applyGovernanceRulesToDataset()) {
+            this.save();
+          }
         }
       }
     } catch (err) {
       console.warn('[Sentinel] Aviso ao carregar amonet_supplier_sentinel.json:', err);
     }
+  }
+
+  private saveExclusions(): void {
+    try {
+      if (!fs.existsSync(config.dataDir)) fs.mkdirSync(config.dataDir, { recursive: true });
+      fs.writeFileSync(EXCLUSIONS_FILE, JSON.stringify(this.exclusions, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[Sentinel] Erro ao persistir lista de exclusão:', err);
+    }
+  }
+
+  private findMatchingExclusion(params: {
+    normalizedDocument?: string;
+    erpName?: string;
+    rfbLegalName?: string;
+  }): SentinelExclusionRule | undefined {
+    const doc = cleanCnpjDigits(params.normalizedDocument || '');
+    const normErp = normalizeStr(params.erpName || '');
+    const normRfb = normalizeStr(params.rfbLegalName || '');
+    return this.exclusions.find((r) => {
+      if (doc && r.normalizedDocument && doc === r.normalizedDocument) return true;
+      const rName = normalizeStr(r.name);
+      if (!doc && !r.normalizedDocument && rName && (rName === normErp || rName === normRfb)) return true;
+      return false;
+    });
+  }
+
+  private applyGovernanceRulesToDataset(): boolean {
+    if (!this.dataset) return false;
+    let changed = false;
+    for (const entry of this.dataset.entries) {
+      const excl = this.findMatchingExclusion(entry);
+      if (excl) {
+        if (entry.entityCategory !== 'excluido_analise') {
+          entry.entityCategory = 'excluido_analise';
+          entry.recommendedAction = `Excluído da análise (${exclusionReasonLabel(excl.reasonType)}): ${excl.notes || 'Não considerado fornecedor/prestador.'}`;
+          evaluateSentinelRisk(entry);
+          changed = true;
+        }
+        continue;
+      }
+
+      if (
+        entry.documentType === 'valid_cnpj' &&
+        intercompanyManager.isGroupOrIntercompanyCnpj(entry.normalizedDocument) &&
+        entry.entityCategory !== 'intercompany_grupo'
+      ) {
+        entry.entityCategory = 'intercompany_grupo';
+        evaluateSentinelRisk(entry);
+        changed = true;
+      }
+    }
+    return changed;
+  }
+
+  public listExclusions(): SentinelExclusionRule[] {
+    this.ensureLoaded();
+    return [...this.exclusions];
+  }
+
+  public excludeEntry(params: {
+    entryId?: string;
+    document?: string;
+    name?: string;
+    reasonType?: SentinelExclusionReason;
+    notes?: string;
+    excludedBy?: string;
+  }): { rule: SentinelExclusionRule; affectedCount: number } {
+    this.ensureLoaded();
+    const targetEntry = params.entryId
+      ? this.dataset?.entries.find((e) => e.id === params.entryId)
+      : undefined;
+
+    const rawDoc = params.document || targetEntry?.normalizedDocument || targetEntry?.rawDocument || '';
+    const normDoc = cleanCnpjDigits(rawDoc);
+    const name = (params.name || targetEntry?.rfbLegalName || targetEntry?.erpName || 'Sem nome').trim();
+    const formattedDoc =
+      normDoc.length === 14
+        ? formatCnpj(normDoc)
+        : normDoc.length === 11
+        ? formatCpf(normDoc)
+        : targetEntry?.formattedDocument || (rawDoc || 'SEM CPF/CNPJ');
+    const key = normDoc ? `doc:${normDoc}` : `name:${normalizeStr(name)}`;
+    const reasonType: SentinelExclusionReason = params.reasonType || 'nao_fornecedor';
+    const notes = (params.notes || 'Excluído manualmente da análise de fornecedores.').trim();
+
+    let rule = this.exclusions.find((r) => r.key === key);
+    if (rule) {
+      rule.name = name;
+      rule.reasonType = reasonType;
+      rule.notes = notes;
+      rule.excludedBy = params.excludedBy || 'Painel Web';
+      rule.excludedAt = new Date().toISOString();
+    } else {
+      rule = {
+        id: `excl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        key,
+        normalizedDocument: normDoc,
+        formattedDocument: formattedDoc,
+        name,
+        reasonType,
+        notes,
+        excludedBy: params.excludedBy || 'Painel Web',
+        excludedAt: new Date().toISOString(),
+      };
+      this.exclusions.unshift(rule);
+    }
+    this.saveExclusions();
+
+    // Se for um CNPJ presente na base de fornecedores externos, remove para não aparecer em benchmarking
+    if (normDoc.length === 14) {
+      supplierRegistry.deleteSupplier(normDoc);
+      sseManager.broadcast('suppliers:updated', { totalSuppliers: supplierRegistry.listSuppliers().length });
+    }
+
+    let affectedCount = 0;
+    if (this.dataset) {
+      for (const entry of this.dataset.entries) {
+        const matches =
+          (targetEntry && entry.id === targetEntry.id) ||
+          (normDoc && entry.normalizedDocument === normDoc) ||
+          (!normDoc && normalizeStr(entry.erpName) === normalizeStr(name));
+        if (matches) {
+          entry.entityCategory = 'excluido_analise';
+          entry.auditStatus = entry.auditStatus === 'pending' ? 'not_applicable' : entry.auditStatus;
+          entry.recommendedAction = `Excluído da análise (${exclusionReasonLabel(reasonType)}): ${notes}`;
+          evaluateSentinelRisk(entry);
+          affectedCount++;
+        }
+      }
+      this.save();
+    }
+
+    sseManager.broadcast('sentinel:updated', this.getProgressSnapshot());
+    return { rule, affectedCount };
+  }
+
+  public restoreExclusion(ruleId: string): { restored: boolean; affectedCount: number } {
+    this.ensureLoaded();
+    const target = this.exclusions.find((r) => r.id === ruleId);
+    if (!target) return { restored: false, affectedCount: 0 };
+
+    this.exclusions = this.exclusions.filter((r) => r.id !== ruleId);
+    this.saveExclusions();
+
+    let affectedCount = 0;
+    if (this.dataset) {
+      for (const entry of this.dataset.entries) {
+        const matches =
+          (target.normalizedDocument && entry.normalizedDocument === target.normalizedDocument) ||
+          (!target.normalizedDocument && normalizeStr(entry.erpName) === normalizeStr(target.name));
+        if (matches && entry.entityCategory === 'excluido_analise') {
+          entry.entityCategory = classifyEntityCategory({
+            documentType: entry.documentType,
+            normalizedDocument: entry.normalizedDocument,
+            erpName: entry.erpName,
+          });
+          entry.flags = entry.flags.filter((f) => f !== 'EXCLUIDO_ANALISE');
+          entry.recommendedAction = '';
+          if (entry.entityCategory === 'fornecedor_pj' && entry.documentType === 'valid_cnpj' && !entry.auditedAt) {
+            entry.auditStatus = 'pending';
+          }
+          evaluateSentinelRisk(entry);
+          affectedCount++;
+        }
+      }
+      this.save();
+    }
+
+    sseManager.broadcast('sentinel:updated', this.getProgressSnapshot());
+    return { restored: true, affectedCount };
+  }
+
+  public moveEntryToEconomicGroup(params: {
+    entryId?: string;
+    cnpj?: string;
+    role?: IntercompanyRole;
+    notes?: string;
+    actor?: string;
+  }): { entity: IntercompanyEntity; affectedCount: number } {
+    this.ensureLoaded();
+    const targetEntry = params.entryId
+      ? this.dataset?.entries.find((e) => e.id === params.entryId)
+      : undefined;
+
+    const digits = cleanCnpjDigits(params.cnpj || targetEntry?.normalizedDocument || '');
+    if (!isValidCnpj(digits)) {
+      throw new Error('Apenas CNPJs válidos (14 dígitos) podem ser incluídos no Grupo Econômico. Para Pessoas Físicas (CPF), utilize a Lista de Exclusão.');
+    }
+
+    const cachedProfile = supplierTaxLookup.getCachedSupplier(digits);
+    const role: IntercompanyRole =
+      params.role ||
+      (targetEntry?.registrationStatus?.toUpperCase().includes('BAIXAD') ? 'incorporada' : 'coligada_grupo');
+
+    const { entity } = intercompanyManager.upsertEntity({
+      cnpj: digits,
+      legalName: cachedProfile?.legalName || targetEntry?.rfbLegalName || targetEntry?.erpName || formatCnpj(digits),
+      tradeName: cachedProfile?.tradeName || targetEntry?.rfbTradeName || targetEntry?.erpName || formatCnpj(digits),
+      role,
+      uf: cachedProfile?.uf || targetEntry?.uf || 'MG',
+      municipality: cachedProfile?.municipality || targetEntry?.municipality || '',
+      registrationStatus: cachedProfile?.registrationStatus || targetEntry?.registrationStatus || 'ATIVA',
+      taxRegime: cachedProfile?.inferredCurrentRegime || targetEntry?.inferredCurrentRegime || 'A confirmar',
+      mainCnae: cachedProfile?.mainCnaeCode
+        ? `${cachedProfile.mainCnaeCode} — ${cachedProfile.mainCnaeDescription}`
+        : targetEntry?.mainCnaeCode
+        ? `${targetEntry.mainCnaeCode} — ${targetEntry.mainCnaeDescription}`
+        : '',
+      notes:
+        params.notes?.trim() ||
+        `Incluída no Grupo Econômico BrSuper via Sentinela 2027 por ${params.actor || 'Painel Web'}. Não considerada fornecedor externo.`,
+    });
+
+    // Remove imediatamente da base de fornecedores externos (inclusive filiais da mesma raiz)
+    supplierRegistry.purgeGroupEntitiesFromSuppliers();
+    sseManager.broadcast('suppliers:updated', { totalSuppliers: supplierRegistry.listSuppliers().length });
+
+    let affectedCount = 0;
+    const root8 = digits.slice(0, 8);
+    if (this.dataset) {
+      for (const entry of this.dataset.entries) {
+        if (
+          entry.documentType === 'valid_cnpj' &&
+          (entry.normalizedDocument === digits || entry.normalizedDocument.slice(0, 8) === root8)
+        ) {
+          entry.entityCategory = 'intercompany_grupo';
+          if (entry.auditStatus === 'pending') entry.auditStatus = 'not_applicable';
+          evaluateSentinelRisk(entry);
+          affectedCount++;
+        }
+      }
+      this.save();
+    }
+
+    sseManager.broadcast('sentinel:updated', this.getProgressSnapshot());
+    return { entity, affectedCount };
   }
 
   private save(): void {
@@ -744,6 +1049,12 @@ class SupplierSentinelService {
 
     const entries = Array.from(map.values()).sort((a, b) => b.annualSpend2026Brl - a.annualSpend2026Brl);
     for (const e of entries) {
+      const excl = this.findMatchingExclusion(e);
+      if (excl) {
+        e.entityCategory = 'excluido_analise';
+        e.auditStatus = 'not_applicable';
+        e.recommendedAction = `Excluído da análise (${exclusionReasonLabel(excl.reasonType)}): ${excl.notes}`;
+      }
       evaluateSentinelRisk(e);
     }
 
@@ -965,17 +1276,20 @@ class SupplierSentinelService {
       (e) =>
         e.entityCategory !== 'orgao_publico_tributo' &&
         e.entityCategory !== 'instituicao_financeira' &&
-        e.entityCategory !== 'intercompany_grupo'
+        e.entityCategory !== 'intercompany_grupo' &&
+        e.entityCategory !== 'excluido_analise'
     );
     const pjEntries = entries.filter((e) => e.entityCategory === 'fornecedor_pj');
     const pfInformalEntries = entries.filter((e) => e.entityCategory === 'fornecedor_pf_informal');
     const invalidEntries = entries.filter((e) => e.entityCategory === 'cadastro_invalido');
     const foreignEntries = entries.filter((e) => e.entityCategory === 'fornecedor_exterior');
+    const excludedEntries = entries.filter((e) => e.entityCategory === 'excluido_analise');
     const nonCommercialEntries = entries.filter(
       (e) =>
         e.entityCategory === 'orgao_publico_tributo' ||
         e.entityCategory === 'instituicao_financeira' ||
-        e.entityCategory === 'intercompany_grupo'
+        e.entityCategory === 'intercompany_grupo' ||
+        e.entityCategory === 'excluido_analise'
     );
 
     const irregularPj = pjEntries.filter(
@@ -1108,10 +1422,13 @@ class SupplierSentinelService {
         invalidDocSpendBrl: sum(invalidEntries),
         foreignCount: foreignEntries.length,
         foreignSpendBrl: sum(foreignEntries),
+        excludedCount: excludedEntries.length,
+        excludedSpendBrl: sum(excludedEntries),
         erpIssuesCount: erpIssues.length,
         totalEstimatedOpportunity2027Brl: sumOpp(commercialEntries),
       },
       workstreams,
+      exclusions: this.listExclusions(),
       taskForceReport: this.dataset.taskForceReport || null,
     };
   }

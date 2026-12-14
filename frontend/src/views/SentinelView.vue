@@ -265,6 +265,85 @@
         </div>
       </div>
 
+      <!-- Gestão da Lista de Exclusão (Sócios / Não-Fornecedores) -->
+      <div class="glass-panel rounded-2xl p-4 space-y-3 border border-slate-700/80">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-sm text-white">
+              🚫 Lista de Exclusão de Análise ({{ overview.exclusions?.length || 0 }} registro(s) • {{ formatBrl(overview.kpis.excludedSpendBrl || 0) }} segregado)
+            </h3>
+            <p class="text-[11px] text-slate-400">
+              Sócios, acionistas ou lançamentos que não são fornecedores/prestadores. Ficam permanentemente fora dos KPIs comerciais e futuras importações.
+            </p>
+          </div>
+          <button
+            @click="showExclusions = !showExclusions"
+            class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-200 border border-slate-700 cursor-pointer"
+          >
+            {{ showExclusions ? 'Ocultar Lista' : 'Gerenciar Exclusões' }}
+          </button>
+        </div>
+
+        <div v-if="showExclusions" class="space-y-3 pt-2 border-t border-slate-800">
+          <!-- Adicionar manualmente -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+            <input
+              v-model="manualExcl.document"
+              placeholder="CPF ou CNPJ (opcional)"
+              class="sm:col-span-3 glass-input rounded-lg px-2.5 py-1.5 text-white font-mono"
+            />
+            <input
+              v-model="manualExcl.name"
+              placeholder="Nome / Razão Social"
+              class="sm:col-span-3 glass-input rounded-lg px-2.5 py-1.5 text-white"
+            />
+            <select v-model="manualExcl.reasonType" class="sm:col-span-2 glass-input rounded-lg px-2 py-1.5 text-white">
+              <option value="socio_acionista">Sócio / Acionista</option>
+              <option value="transferencia_interna">Transferência Interna</option>
+              <option value="nao_fornecedor">Não é Fornecedor</option>
+              <option value="outro">Outro</option>
+            </select>
+            <input
+              v-model="manualExcl.notes"
+              placeholder="Justificativa (ex: Sócio majoritário)"
+              class="sm:col-span-2 glass-input rounded-lg px-2.5 py-1.5 text-white"
+            />
+            <button
+              @click="addManualExclusion"
+              class="sm:col-span-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold py-1.5 cursor-pointer"
+            >
+              + Excluir da Análise
+            </button>
+          </div>
+
+          <div v-if="(overview.exclusions || []).length === 0" class="text-xs text-slate-500 text-center py-3">
+            Nenhum registro na lista de exclusão.
+          </div>
+          <div v-else class="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar">
+            <div
+              v-for="ex in overview.exclusions"
+              :key="ex.id"
+              class="flex flex-wrap items-center justify-between gap-2 bg-slate-900/70 border border-slate-800 rounded-lg px-3 py-2 text-xs"
+            >
+              <div>
+                <span class="font-bold text-white">{{ ex.name }}</span>
+                <span class="text-slate-400 font-mono ml-2">{{ ex.formattedDocument }}</span>
+                <span class="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                  {{ exclusionReasonText(ex.reasonType) }}
+                </span>
+                <div class="text-[11px] text-slate-400 mt-0.5">{{ ex.notes }}</div>
+              </div>
+              <button
+                @click="restoreFromExclusion(ex.id, ex.name)"
+                class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-slate-700 text-[11px] font-semibold cursor-pointer"
+              >
+                ↩️ Restaurar
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Tabela Sentinela Completa e Filtrável -->
       <div class="glass-panel rounded-2xl p-5 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -288,6 +367,7 @@
             <option value="cadastro_invalido">🚨 Cadastros Inválidos</option>
             <option value="fornecedor_exterior">🌎 Exterior / SaaS</option>
             <option value="intercompany_grupo">🏛️ Grupo BrSuper / Intercompany</option>
+            <option value="excluido_analise">🚫 Excluídos da Análise</option>
             <option value="orgao_publico_tributo">⚖️ Órgãos Públicos / Tributos</option>
             <option value="instituicao_financeira">🏦 Bancos / Financeiro</option>
           </select>
@@ -317,7 +397,7 @@
                 <th class="p-3 border-b border-slate-800 text-right">Faturado 2026</th>
                 <th class="p-3 border-b border-slate-800">RFB & Regime</th>
                 <th class="p-3 border-b border-slate-800">Alertas & Ação 2027</th>
-                <th class="p-3 border-b border-slate-800 text-right">Cartão</th>
+                <th class="p-3 border-b border-slate-800 text-right">Ações</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-800/70">
@@ -392,13 +472,32 @@
                 </td>
 
                 <td class="p-3 text-right whitespace-nowrap">
-                  <button
-                    v-if="row.documentType === 'valid_cnpj'"
-                    @click="openCnpjCard(row.normalizedDocument)"
-                    class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-bold cursor-pointer"
-                  >
-                    📄 CNPJ
-                  </button>
+                  <div class="flex flex-col items-end gap-1">
+                    <button
+                      v-if="row.documentType === 'valid_cnpj'"
+                      @click="openCnpjCard(row.normalizedDocument)"
+                      class="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-bold cursor-pointer"
+                    >
+                      📄 Cartão CNPJ
+                    </button>
+                    <button
+                      v-if="row.documentType === 'valid_cnpj' && row.entityCategory !== 'intercompany_grupo'"
+                      @click="openGroupModal(row)"
+                      class="px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/35 text-[11px] font-semibold cursor-pointer"
+                      title="Incluir este CNPJ no Grupo Econômico BrSuper (Intercompany / Holding / Coligada)"
+                    >
+                      🏛️ Grupo Econ.
+                    </button>
+                    <button
+                      v-if="row.entityCategory !== 'excluido_analise'"
+                      @click="openExcludeModal(row)"
+                      class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/35 text-[11px] font-semibold cursor-pointer"
+                      title="Excluir da análise de fornecedores (ex: Sócio, transferência interna, não é prestador)"
+                    >
+                      🚫 Excluir
+                    </button>
+                    <span v-else class="text-[10px] text-rose-300 font-semibold">🚫 Excluído</span>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -415,6 +514,113 @@
         </div>
       </div>
     </template>
+
+    <!-- Modal: Excluir da Análise -->
+    <div
+      v-if="excludeModalRow"
+      class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="excludeModalRow = null"
+    >
+      <div class="glass-panel rounded-2xl p-5 max-w-md w-full space-y-4 border border-rose-500/40">
+        <div>
+          <h3 class="text-base font-extrabold text-white">🚫 Excluir da Análise de Fornecedores</h3>
+          <p class="text-xs text-slate-400 mt-1">
+            <strong class="text-white">{{ excludeModalRow.rfbLegalName || excludeModalRow.erpName }}</strong>
+            <span class="font-mono ml-1">({{ excludeModalRow.formattedDocument }})</span>
+          </p>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Motivo da exclusão</label>
+            <select v-model="excludeForm.reasonType" class="w-full glass-input rounded-xl px-3 py-2 text-white">
+              <option value="socio_acionista">Sócio / Acionista (ex: distribuição, pró-labore, mútuo)</option>
+              <option value="transferencia_interna">Transferência Interna / Financeira</option>
+              <option value="nao_fornecedor">Não é Fornecedor / Prestador Operacional</option>
+              <option value="outro">Outro motivo</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Observação / Justificativa</label>
+            <input
+              v-model="excludeForm.notes"
+              placeholder="Ex: Sócio da BrSuper — não considerar como prestador"
+              class="w-full glass-input rounded-xl px-3 py-2 text-white"
+            />
+          </div>
+          <p class="text-[11px] text-slate-400">
+            Este registro sairá imediatamente dos KPIs comerciais e da Força-Tarefa 2027, e continuará excluído nas próximas planilhas importadas (pode ser restaurado a qualquer momento).
+          </p>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button @click="excludeModalRow = null" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer">
+            Cancelar
+          </button>
+          <button
+            @click="confirmExclude"
+            :disabled="savingAction"
+            class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {{ savingAction ? '⏳ Salvando...' : '🚫 Confirmar Exclusão' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Incluir CNPJ no Grupo Econômico -->
+    <div
+      v-if="groupModalRow"
+      class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+      @click.self="groupModalRow = null"
+    >
+      <div class="glass-panel rounded-2xl p-5 max-w-md w-full space-y-4 border border-cyan-500/40">
+        <div>
+          <h3 class="text-base font-extrabold text-white">🏛️ Incluir CNPJ no Grupo Econômico BrSuper</h3>
+          <p class="text-xs text-slate-400 mt-1">
+            <strong class="text-white">{{ groupModalRow.rfbLegalName || groupModalRow.erpName }}</strong>
+            <span class="font-mono ml-1">({{ groupModalRow.formattedDocument }})</span>
+          </p>
+        </div>
+
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Papel Societário no Grupo</label>
+            <select v-model="groupForm.role" class="w-full glass-input rounded-xl px-3 py-2 text-white">
+              <option value="coligada_grupo">Coligada / Empresa do Grupo Econômico</option>
+              <option value="holding_controladora">Holding / Controladora</option>
+              <option value="filial">Filial do Grupo</option>
+              <option value="incorporada">Empresa Incorporada</option>
+              <option value="incorporadora">Empresa Incorporadora</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-slate-300 font-semibold mb-1">Observação Societária</label>
+            <input
+              v-model="groupForm.notes"
+              placeholder="Ex: Empresa do mesmo grupo econômico — operações intercompany"
+              class="w-full glass-input rounded-xl px-3 py-2 text-white"
+            />
+          </div>
+          <p class="text-[11px] text-slate-400">
+            Este CNPJ (e suas filiais da mesma raiz) será movido permanentemente para <strong>Intercompany & Incorporações</strong>, removido da Base de Fornecedores Externos e segregado em todas as análises da Amonet.
+          </p>
+        </div>
+
+        <div class="flex justify-end gap-2">
+          <button @click="groupModalRow = null" class="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold cursor-pointer">
+            Cancelar
+          </button>
+          <button
+            @click="confirmMoveToGroup"
+            :disabled="savingAction"
+            class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs cursor-pointer disabled:opacity-60"
+          >
+            {{ savingAction ? '⏳ Salvando...' : '🏛️ Incluir no Grupo Econômico' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -438,6 +644,14 @@ const regimeFilter = ref('all');
 const onlyErpIssues = ref(false);
 const visibleLimit = ref(120);
 
+const showExclusions = ref(false);
+const savingAction = ref(false);
+const excludeModalRow = ref<any>(null);
+const excludeForm = ref({ reasonType: 'socio_acionista', notes: '' });
+const groupModalRow = ref<any>(null);
+const groupForm = ref({ role: 'coligada_grupo', notes: '' });
+const manualExcl = ref({ document: '', name: '', reasonType: 'socio_acionista', notes: '' });
+
 let pollTimer: number | null = null;
 
 function formatBrl(v: number) {
@@ -458,10 +672,108 @@ function categoryLabel(cat: string) {
     cadastro_invalido: 'Cadastro Inválido',
     fornecedor_exterior: 'Exterior / SaaS',
     intercompany_grupo: 'Grupo BrSuper',
+    excluido_analise: 'Excluído da Análise',
     orgao_publico_tributo: 'Órgão Público / Tributo',
     instituicao_financeira: 'Banco / Financeiro',
   };
   return map[cat] || cat;
+}
+
+function exclusionReasonText(reason: string) {
+  if (reason === 'socio_acionista') return 'Sócio / Acionista';
+  if (reason === 'transferencia_interna') return 'Transferência Interna';
+  if (reason === 'nao_fornecedor') return 'Não é Fornecedor';
+  return 'Outro';
+}
+
+function openExcludeModal(row: any) {
+  excludeModalRow.value = row;
+  excludeForm.value = {
+    reasonType: row.entityCategory === 'fornecedor_pf_informal' ? 'socio_acionista' : 'nao_fornecedor',
+    notes: '',
+  };
+}
+
+async function confirmExclude() {
+  if (!excludeModalRow.value) return;
+  savingAction.value = true;
+  errorBanner.value = '';
+  try {
+    const row = excludeModalRow.value;
+    await apiFetch('/api/sentinel/exclusions', {
+      method: 'POST',
+      body: JSON.stringify({
+        entryId: row.id,
+        reasonType: excludeForm.value.reasonType,
+        notes: excludeForm.value.notes || 'Excluído da análise via Sentinela 2027.',
+      }),
+    });
+    statusBanner.value = `🚫 "${row.rfbLegalName || row.erpName}" incluído na Lista de Exclusão e removido dos KPIs comerciais!`;
+    excludeModalRow.value = null;
+    await loadAll();
+  } catch (err: any) {
+    errorBanner.value = err?.message || 'Erro ao excluir registro.';
+  } finally {
+    savingAction.value = false;
+  }
+}
+
+async function addManualExclusion() {
+  if (!manualExcl.value.document.trim() && !manualExcl.value.name.trim()) return;
+  savingAction.value = true;
+  errorBanner.value = '';
+  try {
+    await apiFetch('/api/sentinel/exclusions', {
+      method: 'POST',
+      body: JSON.stringify(manualExcl.value),
+    });
+    statusBanner.value = `🚫 "${manualExcl.value.name || manualExcl.value.document}" adicionado à Lista de Exclusão!`;
+    manualExcl.value = { document: '', name: '', reasonType: 'socio_acionista', notes: '' };
+    await loadAll();
+  } catch (err: any) {
+    errorBanner.value = err?.message || 'Erro ao adicionar exclusão.';
+  } finally {
+    savingAction.value = false;
+  }
+}
+
+async function restoreFromExclusion(ruleId: string, name: string) {
+  if (!confirm(`Restaurar "${name}" de volta para a análise do Sentinela?`)) return;
+  await apiFetch(`/api/sentinel/exclusions/${ruleId}`, { method: 'DELETE' });
+  statusBanner.value = `↩️ "${name}" restaurado para a análise do Sentinela.`;
+  await loadAll();
+}
+
+function openGroupModal(row: any) {
+  groupModalRow.value = row;
+  groupForm.value = {
+    role: row.registrationStatus?.toUpperCase().includes('BAIXAD') ? 'incorporada' : 'coligada_grupo',
+    notes: '',
+  };
+}
+
+async function confirmMoveToGroup() {
+  if (!groupModalRow.value) return;
+  savingAction.value = true;
+  errorBanner.value = '';
+  try {
+    const row = groupModalRow.value;
+    await apiFetch('/api/sentinel/move-to-group', {
+      method: 'POST',
+      body: JSON.stringify({
+        entryId: row.id,
+        role: groupForm.value.role,
+        notes: groupForm.value.notes,
+      }),
+    });
+    statusBanner.value = `🏛️ "${row.rfbLegalName || row.erpName}" (${row.formattedDocument}) incluído no Grupo Econômico BrSuper (Intercompany) e removido dos fornecedores externos!`;
+    groupModalRow.value = null;
+    await loadAll();
+  } catch (err: any) {
+    errorBanner.value = err?.message || 'Erro ao mover CNPJ para o Grupo Econômico.';
+  } finally {
+    savingAction.value = false;
+  }
 }
 
 const filteredEntries = computed(() => {

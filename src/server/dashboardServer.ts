@@ -942,6 +942,65 @@ ${
     res.json({ success: true, progress: supplierSentinelService.getProgressSnapshot() });
   });
 
+  app.get('/api/sentinel/exclusions', (_req, res) => {
+    res.json({ exclusions: supplierSentinelService.listExclusions() });
+  });
+
+  app.post('/api/sentinel/exclusions', (req, res) => {
+    try {
+      const { entryId, document, name, reasonType, notes } = req.body || {};
+      if (!entryId && !document && !name) {
+        return res.status(400).json({ success: false, error: 'Informe o registro, CPF/CNPJ ou nome a excluir.' });
+      }
+      const out = supplierSentinelService.excludeEntry({
+        entryId,
+        document,
+        name,
+        reasonType,
+        notes,
+        excludedBy: (req as any).user || 'Painel Web',
+      });
+      res.json({
+        success: true,
+        ...out,
+        exclusions: supplierSentinelService.listExclusions(),
+        overview: supplierSentinelService.getOverview(),
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.delete('/api/sentinel/exclusions/:id', (req, res) => {
+    const out = supplierSentinelService.restoreExclusion(req.params.id);
+    res.json({
+      success: out.restored,
+      ...out,
+      exclusions: supplierSentinelService.listExclusions(),
+      overview: supplierSentinelService.getOverview(),
+    });
+  });
+
+  app.post('/api/sentinel/move-to-group', (req, res) => {
+    try {
+      const { entryId, cnpj, role, notes } = req.body || {};
+      const out = supplierSentinelService.moveEntryToEconomicGroup({
+        entryId,
+        cnpj,
+        role,
+        notes,
+        actor: (req as any).user || 'Painel Web',
+      });
+      res.json({
+        success: true,
+        ...out,
+        overview: supplierSentinelService.getOverview(),
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
   app.post('/api/sentinel/taskforce-report', async (req, res) => {
     try {
       const notifyGroup = Boolean(req.body?.notifyGroup);
