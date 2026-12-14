@@ -31,7 +31,10 @@ import {
   runTaxLegislationRadar,
   formatRadarBulletinForWhatsApp,
 } from '../modules/taxAnalysis/taxLegislationRadar.js';
-import { resolveTaxAnalysisGroupJid } from '../modules/taxAnalysis/taxGroupHandler.js';
+import {
+  resolveTaxAnalysisGroupJid,
+  buildGroupManualText,
+} from '../modules/taxAnalysis/taxGroupHandler.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../services/supplierRegistry.js';
 import { supplierSentinelService } from '../services/supplierSentinelService.js';
@@ -426,6 +429,30 @@ ${
   app.post('/api/tax/memory/clear', (_req, res) => {
     taxKnowledgeBase.clearGroupMemory();
     res.json({ success: true, message: 'Memória de sessão do grupo limpa com sucesso.' });
+  });
+
+  app.post('/api/tax/send-manual', async (req, res) => {
+    try {
+      const sock = getActiveSocket();
+      let groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+      if (!groupJid && sock) {
+        groupJid = await resolveTaxAnalysisGroupJid(sock);
+      }
+      if (!groupJid) {
+        return res.status(400).json({
+          success: false,
+          error: `Grupo "${config.taxGroupName}" não localizado/conectado no WhatsApp.`,
+        });
+      }
+      const messageText =
+        typeof req.body?.text === 'string' && req.body.text.trim()
+          ? req.body.text.trim()
+          : buildGroupManualText();
+      const sent = await sendWhatsAppText(groupJid, messageText);
+      res.json({ success: sent, groupJid, messageText });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   // ---- HISTÓRICO & PODER DE ECONOMIA TRIBUTÁRIA ----

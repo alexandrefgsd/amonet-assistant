@@ -98,38 +98,34 @@ export async function resolveTaxAnalysisGroupJid(sock: WASocket): Promise<string
   return null;
 }
 
+export function buildGroupManualText(): string {
+  const company = companyProfileManager.getDefaultProfile();
+  return (
+    `📘 *Manual Rápido — ${config.agentName} (Análise Tributária • ${config.organizationName})*\n\n` +
+    `Olá, pessoal! Eu sou a *${config.agentName}*, especialista tributária da *${company.legalName} (Lucro Real • ${company.uf})*. Meu papel aqui é ajudar a comprar melhor, calculando o *custo efetivo real após impostos* e preparando a empresa para 2026 e 2027 (Reforma Tributária CBS/IBS).\n\n` +
+    `🚀 *Como usar no dia a dia:*\n` +
+    `1️⃣ Envie *qualquer cotação, PDF, XML (NF-e/NFS-e), foto/print ou áudio* aqui no grupo — de preferência com *CNPJ, produto/serviço e valor*.\n` +
+    `2️⃣ Eu respondo de forma *curta e prática*: faço o *check-up RFB* do fornecedor, calculo créditos/impostos (PIS/COFINS, ICMS/DIFAL, Retenções e CBS/IBS) e indico se vale negociar desconto, adequar a NF ou trocar de fornecedor.\n` +
+    `3️⃣ Quer ver a memória de cálculo completa e a base legal? Basta responder *"detalhar"* (ou \`#detalhar\`).\n` +
+    `4️⃣ Todos os arquivos enviados e pareceres gerados são *arquivados automaticamente no Google Drive*.\n\n` +
+    `🛠️ *Atalhos úteis (opcionais):*\n` +
+    `• *#regularidade <CNPJ>* — Check-up cadastral RFB + regime (Simples/Real/Presumido)\n` +
+    `• *#contexto <CNPJ> <descrição>* — Me explica o que compramos desse fornecedor\n` +
+    `• *#fornecedores [busca]* — Consulta fornecedores cadastrados e eficiência\n` +
+    `• *#economia* — Resumo do poder de economia gerado pelo grupo\n` +
+    `• *#sentinela* — Status da auditoria de fornecedores & Força-Tarefa 2027\n` +
+    `• *#drive* — Link da pasta com todos os arquivos e pareceres\n` +
+    `• *#limpar* — Inicia uma nova comparação do zero\n` +
+    `• *#ajuda* — Reenvia este manual\n\n` +
+    `💡 _Dica: para comparar 2 ou mais orçamentos, basta mandar todos em sequência e perguntar qual compensa mais!_`
+  );
+}
+
 export async function sendWelcomeGuideIfNeeded(sock: WASocket, groupJid: string): Promise<void> {
   const state = loadGroupState();
   if (state.welcomeSent && state.groupJid === groupJid) return;
 
-  const company = companyProfileManager.getDefaultProfile();
-  const guide =
-    `⚖️ *Olá! Eu sou a ${config.agentName} — Inteligência Tributária do ${config.organizationName}.*\n\n` +
-    `Estou conectada neste grupo (*${config.taxGroupName}*) para apoiar a *${company.legalName} (${company.tradeName})* na análise de eficiência tributária de fornecedores e cálculo do *custo efetivo real após impostos*.\n\n` +
-    `📌 *Perfil Fiscal Configurado:*\n` +
-    `• Regime: *Lucro Real (Não-Cumulativo)* | Sede: *${company.uf}*\n` +
-    `• Validação em tempo real com *Google Search* (RFB, SEFAZ-MG, CONFAZ e Reforma Tributária CBS/IBS 2026–2027)\n` +
-    `• *Radar Tributário Automático* com alertas de mudanças críticas\n\n` +
-    `🚀 *Como usar:*\n` +
-    `Basta enviar qualquer *mensagem, orçamento, PDF, foto de cotação, XML de NF-e/NFS-e ou áudio* aqui no grupo — eu respondo automaticamente com a memória de cálculo, créditos aproveitáveis (PIS/COFINS, ICMS/CIAP, CBS/IBS), DIFAL/ST, retenções e recomendações de negociação.\n\n` +
-    `🛠️ *Comandos úteis:*\n` +
-    `• *#regularidade <CNPJ>* (ou *#cartao <CNPJ>* / *#optante <CNPJ>*) — Emite o espelho do Cartão CNPJ RFB, analisa regularidade cadastral (Situação, CNAEs, QSA, IE, Capital Social, Simples/Regime) e compara com fornecedores da base\n` +
-    `• *#fornecedores [busca]* — Lista todos os fornecedores externos cadastrados no ambiente com eficiência tributária e últimas cotações\n` +
-    `• *#intercompany* (ou *#incorporacoes*) — Mostra o mapa das empresas do Grupo BrSuper / Incorporadas e aprendizados societários\n` +
-    `• *#economia [dias|tudo]* — Gera resumo executivo do *poder de economia* gerado pelas consultas à Amonet (ex: \`#economia\`, \`#economia 90\`, \`#economia tudo\`)\n` +
-    `• *#historico [qtd]* — Lista o histórico recente das consultas tributárias realizadas\n` +
-    `• *#drive* — Exibe o link e status da pasta da Amonet no Google Drive (todos os arquivos e pareceres são arquivados automaticamente)\n` +
-    `• *#sentinela* — Exibe o resumo ao vivo do Sentinela de Fornecedores & Força-Tarefa 2027\n` +
-    `• *#contexto <CNPJ> <descrição>* — Explica à Amonet qual produto/serviço o fornecedor fornece e gera reanálise 2026/2027\n` +
-    `• *#detalhar* (ou responda *"detalhar"*) — Entrega a memória de cálculo completa, base legal e checklist fiscal da última análise\n` +
-    `• *#ajuda* — Exibe este guia\n` +
-    `• *#radar* — Executa varredura tributária imediata nas fontes oficiais\n` +
-    `• *#regras* — Lista perfil fiscal e diretrizes internas da BrSuper\n` +
-    `• *#regra <texto>* — Salva uma nova orientação da contabilidade/diretoria\n` +
-    `• *#limpar* — Inicia uma nova rodada de comparação limpa\n` +
-    `• *#status* — Exibe status técnico e última atualização tributária`;
-
-  const ok = await sendWhatsAppText(groupJid, guide, { sock });
+  const ok = await sendWhatsAppText(groupJid, buildGroupManualText(), { sock });
   if (ok) {
     saveGroupState({ welcomeSent: true, welcomeSentAt: new Date().toISOString(), groupJid });
   }
