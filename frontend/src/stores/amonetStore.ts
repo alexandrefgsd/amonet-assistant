@@ -72,6 +72,18 @@ export const useAmonetStore = defineStore('amonet', () => {
       loadStatus();
     });
 
+    es.addEventListener('labor:analysis_created', () => {
+      loadStatus();
+    });
+
+    es.addEventListener('labor:radar_completed', () => {
+      loadStatus();
+    });
+
+    es.addEventListener('dm:whitelist_updated', () => {
+      loadStatus();
+    });
+
     es.addEventListener('log', (e: MessageEvent) => {
       try {
         const entry = JSON.parse(e.data);

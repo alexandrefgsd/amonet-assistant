@@ -30,6 +30,15 @@ import {
   startTenderDailyScheduler,
 } from '../modules/tenders/tenderScheduler.js';
 import { processTenderGroupMessage } from '../modules/tenders/tenderGroupHandler.js';
+import {
+  isLaborEfficiencyGroup,
+  resolveLaborGroupJid,
+  processLaborGroupMessage,
+  sendLaborWelcomeGuideIfNeeded,
+} from '../modules/laborEfficiency/laborGroupHandler.js';
+import { startLaborRadarScheduler } from '../modules/laborEfficiency/laborLegislationRadar.js';
+import { processPrivateDmMessage } from '../modules/privateDm/privateDmHandler.js';
+import { dmWhitelistManager } from '../services/dmWhitelistManager.js';
 
 const QR_STATE_FILE = path.join(config.dataDir, 'whatsapp_qr.json');
 const WA_VERSION_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
@@ -208,7 +217,20 @@ async function routeIncomingMessage(sock: WASocket, msg: WAMessage): Promise<voi
         return;
       }
 
+      // Módulo 4: Eficiência Trabalhista ("Amonet no EficienciaTrabalhista") — contexto 100% isolado
+      if (isLaborEfficiencyGroup(groupName, jid)) {
+        await processLaborGroupMessage(sock, msg, jid, groupName);
+        return;
+      }
+
       // Futuros módulos empresariais do Grupo BrSuper serão roteados aqui!
+      return;
+    }
+
+    // Conversa Privada (DM): EXCLUSIVAMENTE via portão fail-closed da Whitelist
+    // Números fora da Whitelist recebem SILÊNCIO ABSOLUTO (zero resposta, reação ou digitação)
+    if (jid.endsWith('@s.whatsapp.net') || jid.endsWith('@lid')) {
+      await processPrivateDmMessage(sock, msg);
       return;
     }
   } catch (err) {
@@ -299,12 +321,29 @@ export async function startWhatsAppClient(): Promise<WASocket> {
 
     sock.ev.on('creds.update', saveCreds);
 
-    sock.ev.on('messaging-history.set', ({ chats }) => {
+    sock.ev.on('messaging-history.set', ({ chats, contacts }) => {
       if (chats) {
         for (const chat of chats) {
           chatStore.upsertChat(chat as any);
         }
         console.log(`[WhatsApp] Sincronizados ${chats.length} chats.`);
+      }
+      if (Array.isArray(contacts)) {
+        for (const c of contacts as any[]) {
+          if (c?.lid && c?.id) dmWhitelistManager.registerLidPhoneMapping(c.lid, c.id);
+          if (c?.id?.endsWith?.('@lid') && c?.phoneNumber) {
+            dmWhitelistManager.registerLidPhoneMapping(c.id, c.phoneNumber);
+          }
+        }
+      }
+    });
+
+    sock.ev.on('contacts.upsert', (contacts) => {
+      for (const c of contacts as any[]) {
+        if (c?.lid && c?.id) dmWhitelistManager.registerLidPhoneMapping(c.lid, c.id);
+        if (c?.id?.endsWith?.('@lid') && c?.phoneNumber) {
+          dmWhitelistManager.registerLidPhoneMapping(c.id, c.phoneNumber);
+        }
       }
     });
 
@@ -397,6 +436,17 @@ export async function startWhatsAppClient(): Promise<WASocket> {
               if (meta) {
                 setCachedGroupMeta(gJid, meta);
                 if (meta.subject) chatStore.upsertChat({ id: gJid, name: meta.subject });
+                if (Array.isArray(meta.participants)) {
+                  for (const p of meta.participants as any[]) {
+                    if (p?.lid && p?.phoneNumber) {
+                      dmWhitelistManager.registerLidPhoneMapping(p.lid, p.phoneNumber);
+                    } else if (p?.id?.endsWith?.('@lid') && p?.phoneNumber) {
+                      dmWhitelistManager.registerLidPhoneMapping(p.id, p.phoneNumber);
+                    } else if (p?.lid && p?.id?.endsWith?.('@s.whatsapp.net')) {
+                      dmWhitelistManager.registerLidPhoneMapping(p.lid, p.id);
+                    }
+                  }
+                }
               }
             }
           })
@@ -422,6 +472,20 @@ export async function startWhatsAppClient(): Promise<WASocket> {
           console.warn('[TenderScheduler] Aviso ao localizar grupo de Licitações:', err)
         );
         startTenderDailyScheduler(sock);
+
+        // Localizar automaticamente o grupo "Amonet no EficienciaTrabalhista" (contexto isolado) e iniciar Radar Trabalhista
+        resolveLaborGroupJid(sock)
+          .then(async (groupJid) => {
+            if (groupJid) {
+              await sendLaborWelcomeGuideIfNeeded(sock, groupJid);
+            } else {
+              console.log(
+                `[LaborGroup] Grupo "${config.laborGroupName}" ainda não localizado. Assim que a Amonet entrar ou receber mensagem no grupo, ele será vinculado automaticamente.`
+              );
+            }
+          })
+          .catch((err) => console.warn('[LaborGroup] Aviso ao localizar grupo trabalhista:', err));
+        startLaborRadarScheduler();
       }
     });
 

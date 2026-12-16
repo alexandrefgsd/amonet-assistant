@@ -6,6 +6,9 @@ export type AmonetUsageModuleId =
   | 'tax-supplier-analysis'
   | 'tax-legislation-radar'
   | 'tender-radar'
+  | 'labor-efficiency'
+  | 'labor-legislation-radar'
+  | 'private-dm-executive'
   | 'system-general';
 
 export interface AiUsageRecord {

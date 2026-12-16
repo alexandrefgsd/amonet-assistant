@@ -5,7 +5,12 @@ import { google, drive_v3 } from 'googleapis';
 import { config } from '../config/env.js';
 import { SupplierTaxProfile, supplierTaxLookup } from './supplierTaxLookup.js';
 
-export type TaxArchiveBucket = 'fornecedores_externos' | 'intercompany' | 'pareceres';
+export type TaxArchiveBucket =
+  | 'fornecedores_externos'
+  | 'intercompany'
+  | 'pareceres'
+  | 'trabalhista_docs'
+  | 'trabalhista_pareceres';
 
 export interface ArchivedTaxFileRecord {
   id: string;
@@ -38,6 +43,8 @@ export interface DriveStatusSummary {
   amonetFolderUrl: string;
   taxFolderId: string;
   taxFolderUrl: string;
+  laborFolderId: string;
+  laborFolderUrl: string;
   lastError: string | null;
   stats: {
     totalFiles: number;
@@ -339,6 +346,8 @@ class AmonetGoogleDriveService {
   private getBucketBaseFolderId(bucket: TaxArchiveBucket): string {
     if (bucket === 'intercompany') return config.googleDriveTaxIcFolderId;
     if (bucket === 'pareceres') return config.googleDriveTaxReportsFolderId;
+    if (bucket === 'trabalhista_docs') return config.googleDriveLaborDocsFolderId;
+    if (bucket === 'trabalhista_pareceres') return config.googleDriveLaborReportsFolderId;
     return config.googleDriveTaxExtFolderId;
   }
 
@@ -546,6 +555,47 @@ class AmonetGoogleDriveService {
     });
   }
 
+  public async archiveLaborAnalysisReport(params: {
+    analysisId: string;
+    senderName: string;
+    channel: 'whatsapp_group' | 'web_panel';
+    subject: string;
+    topicCategory: string;
+    responseText: string;
+    estimatedSavingsAnnualBrl?: number;
+  }): Promise<ArchivedTaxFileRecord> {
+    const markdownContent = [
+      `# Parecer de Eficiência Trabalhista — ${config.agentName} (${config.organizationName})`,
+      ``,
+      `- **ID da Análise:** ${params.analysisId}`,
+      `- **Data/Hora:** ${new Date().toLocaleString('pt-BR', { timeZone: config.timezone })}`,
+      `- **Solicitante:** ${params.senderName} (${params.channel})`,
+      `- **Tema:** ${params.topicCategory}`,
+      `- **Assunto:** ${params.subject}`,
+      params.estimatedSavingsAnnualBrl && params.estimatedSavingsAnnualBrl > 0
+        ? `- **Economia Anual Estimada:** R$ ${params.estimatedSavingsAnnualBrl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+        : '',
+      ``,
+      `---`,
+      ``,
+      params.responseText,
+    ]
+      .filter((line) => line !== undefined)
+      .join('\n');
+
+    const safeSubject = sanitizeFileName(params.subject || 'Analise_Trabalhista').slice(0, 55);
+    return this.archiveFile({
+      buffer: Buffer.from(markdownContent, 'utf-8'),
+      originalFileName: `Parecer_Trabalhista_${safeSubject}.md`,
+      mimeType: 'text/markdown; charset=utf-8',
+      bucket: 'trabalhista_pareceres',
+      senderName: params.senderName,
+      channel: params.channel,
+      analysisId: params.analysisId,
+      description: `Parecer trabalhista isolado processado pela Amonet — ${params.subject}`,
+    });
+  }
+
   /**
    * Emite e arquiva automaticamente o Espelho do Comprovante de Inscrição & Regularidade CNPJ
    * na pasta de Fornecedores Externos do Google Drive sempre que um novo fornecedor é cadastrado.
@@ -645,6 +695,8 @@ class AmonetGoogleDriveService {
       amonetFolderUrl: `https://drive.google.com/drive/folders/${config.googleDriveAmonetFolderId}`,
       taxFolderId: config.googleDriveTaxFolderId,
       taxFolderUrl: `https://drive.google.com/drive/folders/${config.googleDriveTaxFolderId}`,
+      laborFolderId: config.googleDriveLaborFolderId,
+      laborFolderUrl: `https://drive.google.com/drive/folders/${config.googleDriveLaborFolderId}`,
       lastError: this.lastError,
       stats: {
         totalFiles: this.index.length,

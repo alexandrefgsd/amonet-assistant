@@ -52,6 +52,7 @@ const navItems = [
   { to: '/suppliers', icon: '🤝', label: 'Fornecedores' },
   { to: '/sentinel', icon: '🛡️', label: 'Sentinela 2027' },
   { to: '/tax-radar', icon: '📡', label: 'Radar Tributário' },
+  { to: '/labor-efficiency', icon: '👷', label: 'Eficiência Trabalhista' },
   { to: '/tenders', icon: '🚨', label: 'Licitações PNCP' },
   { to: '/companies', icon: '🏢', label: 'Empresas & Regras' },
   { to: '/system', icon: '⚙️', label: 'Sistema, Uso & Logs' },

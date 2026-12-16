@@ -40,6 +40,14 @@ export const config = {
   tenderReportHour: parseInt(process.env.TENDER_REPORT_HOUR || '7', 10),
   tenderReportMinute: parseInt(process.env.TENDER_REPORT_MINUTE || '30', 10),
 
+  // Módulo 4: Eficiência Trabalhista & Encargos (contexto estritamente isolado)
+  laborGroupName: process.env.LABOR_GROUP_NAME || 'Amonet no EficienciaTrabalhista',
+  laborRadarDailyHour: parseInt(process.env.LABOR_RADAR_DAILY_HOUR || '8', 10),
+  laborRadarDailyMinute: parseInt(process.env.LABOR_RADAR_DAILY_MINUTE || '15', 10),
+  laborRadarWeeklyDay: parseInt(process.env.LABOR_RADAR_WEEKLY_DAY || '2', 10), // 2 = Terça-feira
+  laborRadarWeeklyHour: parseInt(process.env.LABOR_RADAR_WEEKLY_HOUR || '8', 10),
+  laborRadarWeeklyMinute: parseInt(process.env.LABOR_RADAR_WEEKLY_MINUTE || '45', 10),
+
   // Google Drive (mesma conta usada pela Cora — pasta Thor - Assistente / Amonet - BrSuper)
   googleDriveThorRootId: process.env.GOOGLE_DRIVE_THOR_ROOT_ID || '1h0mqbspopaN_G8ScmcFBxckIELZ5cWGc',
   googleDriveAmonetFolderId: process.env.GOOGLE_DRIVE_AMONET_FOLDER_ID || '1bvfoKYPlmWINOiwKNxnNNg2hUm_oUJlL',
@@ -47,4 +55,7 @@ export const config = {
   googleDriveTaxExtFolderId: process.env.GOOGLE_DRIVE_TAX_EXT_FOLDER_ID || '1ZumQtHGNB39kW56Pw357DEua9Uedx4uA',
   googleDriveTaxIcFolderId: process.env.GOOGLE_DRIVE_TAX_IC_FOLDER_ID || '1wusOWyZ_tu1tpL-wZa7SMRnPCF_P0FZF',
   googleDriveTaxReportsFolderId: process.env.GOOGLE_DRIVE_TAX_REPORTS_FOLDER_ID || '1JCIoN9Y-HSo6HxKltgK2Xcy2O4zYxPSJ',
+  googleDriveLaborFolderId: process.env.GOOGLE_DRIVE_LABOR_FOLDER_ID || '1GMmKUWXJ2jc6TUIuHkM8nxIT4nbKFopG',
+  googleDriveLaborDocsFolderId: process.env.GOOGLE_DRIVE_LABOR_DOCS_FOLDER_ID || '1rklJpBVUJueaWsr7Mdqbz4ZpKSfoOyiz',
+  googleDriveLaborReportsFolderId: process.env.GOOGLE_DRIVE_LABOR_REPORTS_FOLDER_ID || '1JJi8pIxUEWOYWDiAt0JdJq0bf264vBR-',
 };

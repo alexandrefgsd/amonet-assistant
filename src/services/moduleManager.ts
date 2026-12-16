@@ -5,7 +5,10 @@ import { config } from '../config/env.js';
 export type AmonetModuleId =
   | 'tax-supplier-analysis'
   | 'tax-legislation-radar'
-  | 'tender-radar';
+  | 'tender-radar'
+  | 'labor-efficiency'
+  | 'labor-legislation-radar'
+  | 'private-dm-executive';
 
 export interface AmonetModuleDefinition {
   id: AmonetModuleId;
@@ -67,6 +70,44 @@ const MODULE_DEFINITIONS: AmonetModuleDefinition[] = [
     groupName: config.tenderGroupName,
     scheduleSummary: 'Regional (seg-sex 07:30) + Estadual MG (seg 08:30) + Comandos no grupo',
     routePath: '/tenders',
+  },
+  {
+    id: 'labor-efficiency',
+    name: 'Eficiência Trabalhista & Encargos',
+    shortName: 'Eficiência Trabalhista',
+    icon: '👷',
+    category: 'RH Estratégico & Custos Trabalhistas',
+    companyScope: 'AS Informática S.A. (BrSuper) — Contexto Isolado',
+    description:
+      'Monitora o grupo "Amonet no EficienciaTrabalhista" com contexto 100% isolado dos demais grupos. Atua como especialista em legislação trabalhista brasileira atualizada (CLT, EC 141/2026, NR-1, Lei 14.973/2024, PAT, PLR, STF/TST) buscando sempre a solução mais eficiente financeiramente.',
+    groupName: config.laborGroupName,
+    scheduleSummary: 'Atendimento 24/7 no grupo + Google Search Grounding + Drive isolado',
+    routePath: '/labor-efficiency',
+  },
+  {
+    id: 'labor-legislation-radar',
+    name: 'Radar de Legislação Trabalhista',
+    shortName: 'Radar Trabalhista',
+    icon: '📜',
+    category: 'Inteligência Trabalhista & Previdenciária',
+    companyScope: 'Grupo BrSuper / AS Informática S.A.',
+    description:
+      'Varredura automática periódica em MTE, Planalto, TST, STF, eSocial e Receita Federal Previdenciária sobre jornada, encargos, NR-1, PAT, PLR, pejotização e convenções, mantendo a base trabalhista sempre atualizada.',
+    groupName: config.laborGroupName,
+    scheduleSummary: 'Diário (seg-sex 08:15) para alertas críticos + Boletim semanal (ter 08:45)',
+    routePath: '/labor-efficiency',
+  },
+  {
+    id: 'private-dm-executive',
+    name: 'Atendimento Privado Direto (Whitelist)',
+    shortName: 'Chat Privado Autorizado',
+    icon: '🔐',
+    category: 'Cérebro Executivo BrSuper',
+    companyScope: 'Somente números autorizados na Whitelist',
+    description:
+      'Permite conversa privada direta com a Amonet atuando como cérebro central do Grupo BrSuper EXCLUSIVAMENTE para números cadastrados e ativos na Whitelist (bloqueio absoluto para qualquer outro número).',
+    scheduleSummary: '24/7 — Fail-closed rigoroso (zero resposta para não autorizados)',
+    routePath: '/',
   },
 ];
 

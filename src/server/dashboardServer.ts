@@ -53,6 +53,22 @@ import {
   sendStateWideReportNow,
   resolveTenderGroupJid,
 } from '../modules/tenders/tenderScheduler.js';
+import { laborKnowledgeBase } from '../modules/laborEfficiency/laborKnowledgeBase.js';
+import {
+  runLaborEfficiencyAnalysis,
+  generateLaborSavingsReport,
+  LaborRawUploadedFile,
+} from '../modules/laborEfficiency/laborAnalysisEngine.js';
+import {
+  getLaborRadarConfig,
+  saveLaborRadarConfig,
+  runLaborLegislationRadar,
+} from '../modules/laborEfficiency/laborLegislationRadar.js';
+import {
+  resolveLaborGroupJid,
+  buildLaborGroupManualText,
+} from '../modules/laborEfficiency/laborGroupHandler.js';
+import { dmWhitelistManager } from '../services/dmWhitelistManager.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
 
 function generateQrSvg(qrRaw: string): string {
@@ -251,6 +267,9 @@ ${
         suppliersCount: supplierRegistry.listSuppliers().length,
         activeRulesCount: rules.filter((r) => r.active).length,
         groupMemoryTurns: taxKnowledgeBase.getGroupMemory().length,
+        laborAnalysesCount: laborKnowledgeBase.listAnalyses(300).length,
+        laborLegislationCount: laborKnowledgeBase.listLegislation().length,
+        dmWhitelistCount: dmWhitelistManager.listEntries().filter((e) => e.enabled).length,
       },
       recentAnalyses: analyses,
       version,
@@ -1178,6 +1197,289 @@ ${
     } catch (err: any) {
       res.status(400).json({ success: false, error: err?.message || String(err) });
     }
+  });
+
+  // ==============================================================
+  // MÓDULO 4: EFICIÊNCIA TRABALHISTA (CONTEXTO 100% ISOLADO)
+  // ==============================================================
+  app.get('/api/labor/overview', async (_req, res) => {
+    try {
+      const driveStatus = await googleDriveService.getStatus();
+      res.json({
+        groupName: config.laborGroupName,
+        resolvedGroupJid: moduleManager.getResolvedGroupJid('labor-efficiency'),
+        enabled: moduleManager.isModuleEnabled('labor-efficiency'),
+        radarConfig: getLaborRadarConfig(),
+        savings30d: laborKnowledgeBase.getSavingsSummary(30),
+        savingsAll: laborKnowledgeBase.getSavingsSummary(null),
+        legislationCount: laborKnowledgeBase.listLegislation().length,
+        rulesCount: laborKnowledgeBase.listInternalRules().filter((r) => r.active).length,
+        analysesCount: laborKnowledgeBase.listAnalyses(300).length,
+        memoryTurns: laborKnowledgeBase.getGroupMemory().length,
+        driveFolderUrl: driveStatus.laborFolderUrl,
+        driveConnected: driveStatus.isConnected,
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/labor/analyses', (req, res) => {
+    const limit = parseInt(String(req.query.limit || '50'), 10) || 50;
+    res.json({ analyses: laborKnowledgeBase.listAnalyses(limit) });
+  });
+
+  app.post('/api/labor/analyze', async (req, res) => {
+    try {
+      const { prompt, attachments: rawAttachments, detailMode } = req.body || {};
+      const parsedAttachments: MultimodalAttachment[] = [];
+      const attachmentMeta: Array<{ name: string; mimeType: string; sizeBytes?: number }> = [];
+      const extractedTextFiles: Array<{ name: string; content: string }> = [];
+      const rawFiles: LaborRawUploadedFile[] = [];
+
+      if (Array.isArray(rawAttachments)) {
+        for (const item of rawAttachments) {
+          if (!item?.base64Data) continue;
+          const mimeType = String(item.mimeType || 'application/octet-stream').toLowerCase();
+          const fileName = String(item.fileName || 'anexo_trabalhista');
+          const buf = Buffer.from(item.base64Data, 'base64');
+          attachmentMeta.push({ name: fileName, mimeType, sizeBytes: buf.length });
+          rawFiles.push({ name: fileName, mimeType, buffer: buf });
+
+          if (
+            mimeType.includes('xml') ||
+            mimeType.includes('csv') ||
+            mimeType.includes('text/') ||
+            mimeType.includes('json') ||
+            /\.(xml|csv|txt|json|md)$/i.test(fileName)
+          ) {
+            extractedTextFiles.push({ name: fileName, content: buf.toString('utf-8') });
+          } else if (mimeType.startsWith('image/')) {
+            parsedAttachments.push({ type: 'image', mimeType, base64Data: item.base64Data, fileName });
+          } else if (mimeType.startsWith('audio/')) {
+            parsedAttachments.push({ type: 'audio', mimeType, base64Data: item.base64Data, fileName });
+          } else if (mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf')) {
+            parsedAttachments.push({
+              type: 'document',
+              mimeType: 'application/pdf',
+              base64Data: item.base64Data,
+              fileName,
+            });
+          }
+        }
+      }
+
+      if (!String(prompt || '').trim() && parsedAttachments.length === 0 && extractedTextFiles.length === 0) {
+        return res.status(400).json({ success: false, error: 'Informe a consulta ou anexe um documento trabalhista.' });
+      }
+
+      const out = await runLaborEfficiencyAnalysis({
+        userText: String(prompt || ''),
+        senderName: (req as any).user || 'Painel Web',
+        channel: 'web_panel',
+        attachments: parsedAttachments,
+        attachmentMeta,
+        extractedTextFiles,
+        rawFiles,
+        includeGroupHistory: false,
+        detailMode: detailMode === 'concise' ? 'concise' : 'detailed',
+      });
+
+      res.json({ success: true, ...out });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.patch('/api/labor/analyses/:id/decision', (req, res) => {
+    const decisionStatus = req.body?.decisionStatus;
+    if (!['pendente', 'implementada', 'descartada'].includes(decisionStatus)) {
+      return res.status(400).json({ success: false, error: 'Status de decisão inválido.' });
+    }
+    const updated = laborKnowledgeBase.updateAnalysisDecision(req.params.id, decisionStatus);
+    if (!updated) return res.status(404).json({ success: false, error: 'Análise trabalhista não encontrada.' });
+    res.json({ success: true, record: updated });
+  });
+
+  app.get('/api/labor/savings-summary', (req, res) => {
+    const rawDays = String(req.query.days || '30');
+    const periodDays = rawDays === 'all' || rawDays === 'tudo' ? null : parseInt(rawDays, 10) || 30;
+    res.json(laborKnowledgeBase.getSavingsSummary(periodDays));
+  });
+
+  app.post('/api/labor/savings-report', async (req, res) => {
+    try {
+      const days = req.body?.days === null || req.body?.days === 'all' ? null : Number(req.body?.days || 30);
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const out = await generateLaborSavingsReport(days);
+      let sentToGroup = false;
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('labor-efficiency');
+        if (groupJid) sentToGroup = await sendWhatsAppText(groupJid, out.reportMarkdown);
+      }
+      res.json({ success: true, ...out, sentToGroup });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/labor/legislation', (_req, res) => {
+    res.json({ legislation: laborKnowledgeBase.listLegislation() });
+  });
+
+  app.post('/api/labor/legislation', (req, res) => {
+    try {
+      const { title, category, summary, impactOnBrSuper, effectiveDate, sourceName, sourceUrl, status } = req.body || {};
+      if (!title || !summary) {
+        return res.status(400).json({ success: false, error: 'Informe título e resumo da norma trabalhista.' });
+      }
+      const item = laborKnowledgeBase.upsertLegislation({
+        title: String(title),
+        category: category || 'reforma_trabalhista',
+        summary: String(summary),
+        impactOnBrSuper: String(impactOnBrSuper || 'Avaliar impacto financeiro na folha da BrSuper.'),
+        effectiveDate: effectiveDate ? String(effectiveDate) : undefined,
+        sourceName: String(sourceName || 'Cadastro Manual BrSuper'),
+        sourceUrl: sourceUrl ? String(sourceUrl) : undefined,
+        status: status || 'vigente',
+      });
+      res.json({ success: true, item });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.delete('/api/labor/legislation/:id', (req, res) => {
+    const deleted = laborKnowledgeBase.deleteLegislation(req.params.id);
+    res.json({ success: deleted });
+  });
+
+  app.get('/api/labor/rules', (_req, res) => {
+    res.json({ rules: laborKnowledgeBase.listInternalRules() });
+  });
+
+  app.post('/api/labor/rules', (req, res) => {
+    const { title, content } = req.body || {};
+    if (!content || !String(content).trim()) {
+      return res.status(400).json({ success: false, error: 'Informe o conteúdo da diretriz trabalhista/CCT.' });
+    }
+    const rule = laborKnowledgeBase.addInternalRule(
+      String(title || 'Diretriz Trabalhista BrSuper'),
+      String(content),
+      (req as any).user || 'Painel Web'
+    );
+    res.json({ success: true, rule });
+  });
+
+  app.patch('/api/labor/rules/:id', (req, res) => {
+    const updated = laborKnowledgeBase.toggleInternalRule(req.params.id, Boolean(req.body?.active));
+    if (!updated) return res.status(404).json({ success: false, error: 'Regra não encontrada.' });
+    res.json({ success: true, rule: updated });
+  });
+
+  app.delete('/api/labor/rules/:id', (req, res) => {
+    res.json({ success: laborKnowledgeBase.deleteInternalRule(req.params.id) });
+  });
+
+  app.get('/api/labor/radar/config', (_req, res) => {
+    res.json({ config: getLaborRadarConfig() });
+  });
+
+  app.put('/api/labor/radar/config', (req, res) => {
+    const saved = saveLaborRadarConfig(req.body || {});
+    res.json({ success: true, config: saved });
+  });
+
+  app.post('/api/labor/radar/run', async (req, res) => {
+    try {
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const out = await runLaborLegislationRadar({
+        notifyGroup,
+        forceBulletinEvenIfNoNew: notifyGroup,
+        triggerOrigin: `Painel Web (${(req as any).user || 'Admin'})`,
+      });
+      res.json(out);
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/labor/resolve-group', async (_req, res) => {
+    try {
+      const sock = getActiveSocket();
+      if (!sock) return res.status(400).json({ success: false, error: 'WhatsApp da Amonet não está conectado.' });
+      moduleManager.setResolvedGroupJid('labor-efficiency', null);
+      const jid = await resolveLaborGroupJid(sock);
+      res.json({
+        success: Boolean(jid),
+        groupJid: jid,
+        message: jid
+          ? `Grupo "${config.laborGroupName}" localizado e vinculado (${jid})!`
+          : `Grupo "${config.laborGroupName}" ainda não localizado. Verifique se o WhatsApp da Amonet foi adicionado ao grupo.`,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/labor/send-manual', async (_req, res) => {
+    try {
+      const sock = getActiveSocket();
+      if (!sock) return res.status(400).json({ success: false, error: 'WhatsApp não conectado.' });
+      let groupJid = moduleManager.getResolvedGroupJid('labor-efficiency');
+      if (!groupJid) groupJid = await resolveLaborGroupJid(sock);
+      if (!groupJid) {
+        return res.status(404).json({
+          success: false,
+          error: `Grupo "${config.laborGroupName}" não encontrado. Adicione a Amonet ao grupo primeiro.`,
+        });
+      }
+      const ok = await sendWhatsAppText(groupJid, buildLaborGroupManualText(), { sock });
+      res.json({ success: ok, groupJid });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/labor/memory/clear', (_req, res) => {
+    laborKnowledgeBase.clearGroupMemory();
+    res.json({ success: true });
+  });
+
+  // ==============================================================
+  // WHITELIST RIGOROSA DE CONVERSAS PRIVADAS (DM FAIL-CLOSED)
+  // ==============================================================
+  app.get('/api/dm-whitelist', (_req, res) => {
+    res.json({
+      enabled: moduleManager.isModuleEnabled('private-dm-executive'),
+      entries: dmWhitelistManager.listEntries(),
+      blockedAttempts: dmWhitelistManager.listBlockedAttempts(30),
+    });
+  });
+
+  app.post('/api/dm-whitelist', (req, res) => {
+    try {
+      const { phone, name, role, notes, enabled } = req.body || {};
+      const entry = dmWhitelistManager.addEntry({ phone, name, role, notes, enabled });
+      res.json({ success: true, entry, entries: dmWhitelistManager.listEntries() });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.patch('/api/dm-whitelist/:id', (req, res) => {
+    try {
+      const updated = dmWhitelistManager.updateEntry(req.params.id, req.body || {});
+      if (!updated) return res.status(404).json({ success: false, error: 'Contato não encontrado na whitelist.' });
+      res.json({ success: true, entry: updated, entries: dmWhitelistManager.listEntries() });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.delete('/api/dm-whitelist/:id', (req, res) => {
+    const deleted = dmWhitelistManager.deleteEntry(req.params.id);
+    res.json({ success: deleted, entries: dmWhitelistManager.listEntries() });
   });
 
   // ==============================================================

@@ -151,6 +151,110 @@
       </div>
     </div>
 
+    <!-- Whitelist Rigorosa de Conversas Privadas (DM) -->
+    <div class="glass-panel rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="font-bold text-white flex items-center gap-2">
+            🔐 Whitelist de Conversas Privadas (DM Direta)
+            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
+              FAIL-CLOSED ABSOLUTO
+            </span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-0.5">
+            A Amonet responde em conversa privada <strong>EXCLUSIVAMENTE</strong> aos números ativos abaixo. Qualquer outro número é ignorado em silêncio absoluto (zero resposta, zero reação).
+          </p>
+        </div>
+        <span class="text-xs text-emerald-300 font-semibold">
+          {{ dmWhitelist.filter((e) => e.enabled).length }} número(s) autorizado(s)
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="lg:col-span-2 space-y-2.5">
+          <div
+            v-for="item in dmWhitelist"
+            :key="item.id"
+            class="glass-card rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-bold text-white">{{ item.name }}</span>
+                <span class="text-xs font-mono text-amber-300">{{ item.formattedPhone }}</span>
+                <span class="text-[11px] text-slate-400">• {{ item.role }}</span>
+              </div>
+              <div v-if="item.lastContactAt" class="text-[11px] text-slate-500 mt-0.5">
+                Última DM: {{ new Date(item.lastContactAt).toLocaleString('pt-BR') }}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <button
+                @click="toggleDmEntry(item)"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer"
+                :class="
+                  item.enabled
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                "
+              >
+                {{ item.enabled ? 'AUTORIZADO' : 'BLOQUEADO' }}
+              </button>
+              <button
+                @click="removeDmEntry(item)"
+                class="px-2 py-1 rounded-lg text-xs text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                title="Remover da whitelist"
+              >
+                🗑️
+              </button>
+            </div>
+          </div>
+
+          <div v-if="dmBlocked.length > 0" class="rounded-xl bg-slate-900/70 border border-slate-800 p-3">
+            <div class="text-[11px] font-bold text-slate-400 mb-1.5">
+              🛡️ Últimas tentativas privadas bloqueadas em silêncio ({{ dmBlocked.length }})
+            </div>
+            <div class="space-y-1 max-h-24 overflow-y-auto">
+              <div v-for="(b, idx) in dmBlocked.slice(0, 5)" :key="idx" class="text-[11px] text-slate-500 flex justify-between gap-2">
+                <span class="truncate">{{ b.pushName }} ({{ b.resolvedPhone ? '+' + b.resolvedPhone : b.remoteJid }})</span>
+                <span class="shrink-0">{{ new Date(b.timestamp).toLocaleString('pt-BR') }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card rounded-xl p-4 space-y-2.5">
+          <div class="text-xs font-bold text-white">➕ Autorizar Novo Número na Whitelist</div>
+          <input
+            v-model="newDmName"
+            type="text"
+            placeholder="Nome (ex: Amarildo)"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white"
+          />
+          <input
+            v-model="newDmPhone"
+            type="text"
+            placeholder="Telefone com DDI (ex: +5537999114800)"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white font-mono"
+          />
+          <input
+            v-model="newDmRole"
+            type="text"
+            placeholder="Cargo / Função (ex: Diretoria)"
+            class="w-full rounded-lg bg-slate-900 border border-slate-700 px-3 py-2 text-xs text-white"
+          />
+          <button
+            @click="addDmEntry"
+            :disabled="savingDm"
+            class="w-full py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold cursor-pointer disabled:opacity-60"
+          >
+            {{ savingDm ? 'Salvando...' : 'Adicionar à Whitelist' }}
+          </button>
+          <p v-if="dmMsg" class="text-[11px] text-amber-300">{{ dmMsg }}</p>
+        </div>
+      </div>
+    </div>
+
     <!-- Últimas Análises -->
     <div class="glass-panel rounded-2xl p-5 space-y-3">
       <div class="flex items-center justify-between">
@@ -184,7 +288,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useAmonetStore } from '../stores/amonetStore';
 import { apiFetch } from '../services/api';
 
@@ -192,6 +296,64 @@ const amonetStore = useAmonetStore();
 const st = computed(() => amonetStore.status);
 const resolvingGroup = ref(false);
 const groupMsg = ref('');
+
+const dmWhitelist = ref<any[]>([]);
+const dmBlocked = ref<any[]>([]);
+const newDmName = ref('');
+const newDmPhone = ref('');
+const newDmRole = ref('Diretoria BrSuper');
+const savingDm = ref(false);
+const dmMsg = ref('');
+
+async function loadDmWhitelist() {
+  try {
+    const res = await apiFetch('/api/dm-whitelist');
+    dmWhitelist.value = res.entries || [];
+    dmBlocked.value = res.blockedAttempts || [];
+  } catch {}
+}
+
+async function addDmEntry() {
+  if (!newDmName.value.trim() || !newDmPhone.value.trim()) {
+    dmMsg.value = 'Informe nome e telefone com DDI (+55...).';
+    return;
+  }
+  savingDm.value = true;
+  dmMsg.value = '';
+  try {
+    await apiFetch('/api/dm-whitelist', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: newDmName.value,
+        phone: newDmPhone.value,
+        role: newDmRole.value || 'Diretoria BrSuper',
+        enabled: true,
+      }),
+    });
+    newDmName.value = '';
+    newDmPhone.value = '';
+    dmMsg.value = 'Número adicionado à whitelist!';
+    await loadDmWhitelist();
+  } catch (err: any) {
+    dmMsg.value = err?.message || 'Erro ao adicionar número.';
+  } finally {
+    savingDm.value = false;
+  }
+}
+
+async function toggleDmEntry(item: any) {
+  await apiFetch(`/api/dm-whitelist/${item.id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ enabled: !item.enabled }),
+  });
+  await loadDmWhitelist();
+}
+
+async function removeDmEntry(item: any) {
+  if (!confirm(`Remover ${item.name} (${item.formattedPhone}) da Whitelist de conversas privadas?`)) return;
+  await apiFetch(`/api/dm-whitelist/${item.id}`, { method: 'DELETE' });
+  await loadDmWhitelist();
+}
 
 async function resolveGroup() {
   resolvingGroup.value = true;
@@ -212,4 +374,6 @@ async function resetSession() {
   await apiFetch('/api/whatsapp/reset', { method: 'POST' });
   await amonetStore.loadStatus();
 }
+
+onMounted(loadDmWhitelist);
 </script>
