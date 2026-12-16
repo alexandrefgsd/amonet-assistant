@@ -11,10 +11,25 @@ export interface DmWhitelistEntry {
   name: string;
   role: string;
   enabled: boolean;
+  canExecuteCommands?: boolean; // Trava exclusiva do Comandante (somente Alexandre)
   notes?: string;
   createdAt: string;
   updatedAt: string;
   lastContactAt?: string;
+}
+
+export interface CommanderAuditEntry {
+  id: string;
+  timestamp: string;
+  commanderName: string;
+  commanderPhone: string;
+  orderText: string;
+  actionsExecuted: Array<{
+    type: string;
+    target?: string;
+    success: boolean;
+    summary: string;
+  }>;
 }
 
 export interface BlockedDmAttempt {
@@ -35,6 +50,10 @@ export interface DmAuthorizationResult {
 const WHITELIST_FILE = path.join(config.dataDir, 'amonet_dm_whitelist.json');
 const LID_MAP_FILE = path.join(config.dataDir, 'amonet_lid_phone_map.json');
 const BLOCKED_LOG_FILE = path.join(config.dataDir, 'amonet_dm_blocked_audit.json');
+const COMMANDER_AUDIT_FILE = path.join(config.dataDir, 'amonet_commander_audit.json');
+
+// Número exclusivo autorizado a dar ordens executivas entre grupos (trava dura de segurança)
+export const EXCLUSIVE_COMMANDER_PHONE = '5537999114800';
 
 export function normalizePhoneDigits(raw: string): string {
   const digits = String(raw || '').replace(/\D+/g, '');
@@ -100,12 +119,13 @@ function extractPhoneFromJid(jid?: string | null): string | null {
 const DEFAULT_WHITELIST: DmWhitelistEntry[] = [
   {
     id: 'dm-alexandre',
-    phone: '5537999114800',
+    phone: EXCLUSIVE_COMMANDER_PHONE,
     formattedPhone: '+55 37 99911-4800',
     name: 'Alexandre',
     role: 'Diretoria / Sócio BrSuper',
     enabled: true,
-    notes: 'Autorizado inicialmente como contato executivo direto da Amonet (acesso ao cérebro central BrSuper).',
+    canExecuteCommands: true,
+    notes: 'Comandante exclusivo da Amonet: autorizado a conversar no privado e emitir ordens executivas entre todos os grupos.',
     createdAt: '2026-12-16T08:30:00.000Z',
     updatedAt: '2026-12-16T08:30:00.000Z',
   },
@@ -115,6 +135,7 @@ class DmWhitelistManager {
   private entries: DmWhitelistEntry[] = [];
   private lidToPhone: Record<string, string> = {};
   private blockedAudit: BlockedDmAttempt[] = [];
+  private commanderAudit: CommanderAuditEntry[] = [];
   private loaded = false;
 
   private ensureLoaded(): void {
@@ -139,6 +160,21 @@ class DmWhitelistManager {
     if (this.entries.length === 0) {
       this.entries = [...DEFAULT_WHITELIST];
       this.saveWhitelist();
+    } else {
+      // Garante que apenas o número exclusivo do Alexandre possua canExecuteCommands=true
+      let changed = false;
+      const commanderVariants = getPhoneMatchVariants(EXCLUSIVE_COMMANDER_PHONE);
+      for (const e of this.entries) {
+        const isAlex = commanderVariants.has(normalizePhoneDigits(e.phone));
+        if (isAlex && e.canExecuteCommands !== true) {
+          e.canExecuteCommands = true;
+          changed = true;
+        } else if (!isAlex && e.canExecuteCommands) {
+          e.canExecuteCommands = false;
+          changed = true;
+        }
+      }
+      if (changed) this.saveWhitelist();
     }
 
     try {
@@ -152,6 +188,13 @@ class DmWhitelistManager {
       if (fs.existsSync(BLOCKED_LOG_FILE)) {
         const parsed = JSON.parse(fs.readFileSync(BLOCKED_LOG_FILE, 'utf-8'));
         if (Array.isArray(parsed)) this.blockedAudit = parsed;
+      }
+    } catch {}
+
+    try {
+      if (fs.existsSync(COMMANDER_AUDIT_FILE)) {
+        const parsed = JSON.parse(fs.readFileSync(COMMANDER_AUDIT_FILE, 'utf-8'));
+        if (Array.isArray(parsed)) this.commanderAudit = parsed;
       }
     } catch {}
   }
@@ -177,6 +220,53 @@ class DmWhitelistManager {
       if (!fs.existsSync(config.dataDir)) fs.mkdirSync(config.dataDir, { recursive: true });
       fs.writeFileSync(BLOCKED_LOG_FILE, JSON.stringify(this.blockedAudit, null, 2), 'utf-8');
     } catch {}
+  }
+
+  private saveCommanderAudit(): void {
+    try {
+      if (!fs.existsSync(config.dataDir)) fs.mkdirSync(config.dataDir, { recursive: true });
+      fs.writeFileSync(COMMANDER_AUDIT_FILE, JSON.stringify(this.commanderAudit, null, 2), 'utf-8');
+    } catch {}
+  }
+
+  /**
+   * Trava dupla de segurança: retorna TRUE exclusivamente para o contato do Alexandre (+55 37 99911-4800)
+   * ativo na Whitelist. Nenhum outro contato (mesmo que adicionado à whitelist DM) pode emitir ordens entre grupos.
+   */
+  public isCommander(entry?: DmWhitelistEntry | null): boolean {
+    if (!entry || !entry.enabled || entry.canExecuteCommands !== true) return false;
+    const commanderVariants = getPhoneMatchVariants(EXCLUSIVE_COMMANDER_PHONE);
+    const entryVariants = getPhoneMatchVariants(entry.phone);
+    for (const v of entryVariants) {
+      if (commanderVariants.has(v)) return true;
+    }
+    return false;
+  }
+
+  public recordCommanderAudit(params: Omit<CommanderAuditEntry, 'id' | 'timestamp'>): CommanderAuditEntry {
+    this.ensureLoaded();
+    const rec: CommanderAuditEntry = {
+      ...params,
+      id: `cmd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+    };
+    this.commanderAudit.unshift(rec);
+    if (this.commanderAudit.length > 80) {
+      this.commanderAudit = this.commanderAudit.slice(0, 80);
+    }
+    this.saveCommanderAudit();
+    sseManager.broadcast('dm:commander_order_executed', {
+      id: rec.id,
+      commanderName: rec.commanderName,
+      actionsCount: rec.actionsExecuted.length,
+      timestamp: rec.timestamp,
+    });
+    return rec;
+  }
+
+  public listCommanderAudit(limit = 30): CommanderAuditEntry[] {
+    this.ensureLoaded();
+    return this.commanderAudit.slice(0, limit);
   }
 
   /**
@@ -249,6 +339,7 @@ class DmWhitelistManager {
       return existing;
     }
 
+    const commanderVariants = getPhoneMatchVariants(EXCLUSIVE_COMMANDER_PHONE);
     const created: DmWhitelistEntry = {
       id: `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       phone,
@@ -256,6 +347,7 @@ class DmWhitelistManager {
       name,
       role: (params.role || 'Executivo Autorizado').trim(),
       enabled: params.enabled !== false,
+      canExecuteCommands: commanderVariants.has(phone),
       notes: params.notes?.trim() || undefined,
       createdAt: now,
       updatedAt: now,

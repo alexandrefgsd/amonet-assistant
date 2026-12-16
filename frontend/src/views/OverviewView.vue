@@ -178,10 +178,16 @@
             class="glass-card rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3"
           >
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2 flex-wrap">
                 <span class="text-sm font-bold text-white">{{ item.name }}</span>
                 <span class="text-xs font-mono text-amber-300">{{ item.formattedPhone }}</span>
                 <span class="text-[11px] text-slate-400">• {{ item.role }}</span>
+                <span
+                  v-if="item.canExecuteCommands"
+                  class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                >
+                  👑 COMANDANTE (Ordens entre grupos)
+                </span>
               </div>
               <div v-if="item.lastContactAt" class="text-[11px] text-slate-500 mt-0.5">
                 Última DM: {{ new Date(item.lastContactAt).toLocaleString('pt-BR') }}
@@ -207,6 +213,21 @@
               >
                 🗑️
               </button>
+            </div>
+          </div>
+
+          <div v-if="commanderAudit.length > 0" class="rounded-xl bg-amber-500/5 border border-amber-500/25 p-3">
+            <div class="text-[11px] font-bold text-amber-300 mb-1.5">
+              👑 Últimas ordens executivas executadas entre grupos ({{ commanderAudit.length }})
+            </div>
+            <div class="space-y-1.5 max-h-32 overflow-y-auto">
+              <div v-for="c in commanderAudit.slice(0, 5)" :key="c.id" class="text-[11px] text-slate-300 flex justify-between gap-2">
+                <span class="truncate">
+                  <strong>{{ c.commanderName }}:</strong> "{{ c.orderText }}" →
+                  {{ (c.actionsExecuted || []).map((a: any) => a.summary).join(' | ') }}
+                </span>
+                <span class="shrink-0 text-slate-500">{{ new Date(c.timestamp).toLocaleString('pt-BR') }}</span>
+              </div>
             </div>
           </div>
 
@@ -299,6 +320,7 @@ const groupMsg = ref('');
 
 const dmWhitelist = ref<any[]>([]);
 const dmBlocked = ref<any[]>([]);
+const commanderAudit = ref<any[]>([]);
 const newDmName = ref('');
 const newDmPhone = ref('');
 const newDmRole = ref('Diretoria BrSuper');
@@ -310,6 +332,7 @@ async function loadDmWhitelist() {
     const res = await apiFetch('/api/dm-whitelist');
     dmWhitelist.value = res.entries || [];
     dmBlocked.value = res.blockedAttempts || [];
+    commanderAudit.value = res.commanderAudit || [];
   } catch {}
 }
 

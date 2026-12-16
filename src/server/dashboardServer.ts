@@ -1454,6 +1454,7 @@ ${
       enabled: moduleManager.isModuleEnabled('private-dm-executive'),
       entries: dmWhitelistManager.listEntries(),
       blockedAttempts: dmWhitelistManager.listBlockedAttempts(30),
+      commanderAudit: dmWhitelistManager.listCommanderAudit(25),
     });
   });
 

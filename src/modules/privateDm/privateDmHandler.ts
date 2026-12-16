@@ -18,6 +18,7 @@ import { supplierRegistry } from '../../services/supplierRegistry.js';
 import { supplierSentinelService } from '../../services/supplierSentinelService.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { laborKnowledgeBase } from '../laborEfficiency/laborKnowledgeBase.js';
+import { tryExecuteCommanderOrder } from './executiveCommandEngine.js';
 
 interface DmMemoryEntry {
   timestamp: string;
@@ -287,6 +288,7 @@ export async function processPrivateDmMessage(sock: WASocket, msg: WAMessage): P
   const lower = text.toLowerCase().trim();
 
   if (lower === '#ajuda' || lower === '#guia') {
+    const isCmd = dmWhitelistManager.isCommander(entry);
     await sendWhatsAppText(
       jid,
       `🔐 *${config.agentName} — Canal Privado Direto (${entry.name})*\n\n` +
@@ -295,6 +297,15 @@ export async function processPrivateDmMessage(sock: WASocket, msg: WAMessage): P
         `• 👷 *Eficiência Trabalhista & Encargos*\n` +
         `• 🏛️ *Intercompany & Incorporações*\n` +
         `• 🚨 *Licitações Telecom (PNCP)*\n\n` +
+        (isCmd
+          ? `👑 *Modo Comandante Exclusivo Ativo:* Você pode me dar *ordens diretas em linguagem natural* para executar ações em qualquer grupo ou módulo — ex:\n` +
+            `  • _"Avise no grupo trabalhista que vamos revisar a escala 5x2 amanhã"_\n` +
+            `  • _"Mande o resumo de economia no grupo de fornecedores"_\n` +
+            `  • _"Cadastre a regra X no grupo trabalhista e anuncie lá"_\n` +
+            `  • _"Rode o radar de licitações e publique no grupo"_\n` +
+            `  • _"Consulte o CNPJ X e envie o check-up no grupo tributário"_\n` +
+            `  • _"Pause/Ative o módulo X"_ ou _"Liste todos os grupos"_\n\n`
+          : '') +
         `🔒 *Segurança:* Os grupos continuam 100% isolados entre si, e ninguém fora da Whitelist recebe qualquer resposta minha no privado.\n\n` +
         `🛠️ *Atalhos:* \`#status\` | \`#limpar\` | \`#detalhar\``,
       { quoted: msg, sock }
@@ -363,6 +374,27 @@ export async function processPrivateDmMessage(sock: WASocket, msg: WAMessage): P
             .join('\n\n') +
           '\n\n'
         : '';
+
+    // 3. MODO COMANDANTE EXCLUSIVO (SOMENTE ALEXANDRE +5537999114800):
+    // Detecta e executa ordens diretas entre os grupos e módulos da Amonet
+    if (dmWhitelistManager.isCommander(entry) && text) {
+      const cmdResult = await tryExecuteCommanderOrder({
+        sock,
+        entry,
+        userText: text,
+        attachments: media.attachments,
+        extractedTextFiles: media.extractedTextFiles,
+        recentDmHistoryText: historyBlock,
+      });
+
+      if (cmdResult.handledAsOrder && cmdResult.replyToCommander) {
+        appendDmMemory(entry.phone, 'user', text);
+        appendDmMemory(entry.phone, 'assistant', cmdResult.replyToCommander);
+        await sendWhatsAppText(jid, cmdResult.replyToCommander, { quoted: msg, sock });
+        await sendReaction(sock, msg, '✅');
+        return;
+      }
+    }
 
     const prompt =
       historyBlock +
