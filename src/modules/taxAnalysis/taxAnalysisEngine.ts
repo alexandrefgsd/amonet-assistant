@@ -881,7 +881,7 @@ ${styleRulesBlock}`;
       id: a.id,
       originalFileName: a.originalFileName,
       savedFileName: a.savedFileName,
-      bucket: a.bucket,
+      bucket: a.bucket as TaxArchivedFileRef['bucket'],
       driveWebViewLink: a.driveWebViewLink,
       driveSyncStatus: a.driveSyncStatus,
       driveError: a.driveError,

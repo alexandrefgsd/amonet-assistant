@@ -174,7 +174,7 @@ function buildExecutiveBrainSnapshot(): string {
   const company = companyProfileManager.getDefaultProfile();
   const taxSavings = taxKnowledgeBase.getSavingsSummary(30);
   const laborSavings = laborKnowledgeBase.getSavingsSummary(30);
-  const suppliersStats = supplierRegistry.getStats();
+  const suppliersCount = supplierRegistry.listSuppliers().length;
   const sentinelOv: any = supplierSentinelService.getOverview();
   const intercompanyEntities = intercompanyManager.listEntities();
   const fmt = (v: number) =>
@@ -199,8 +199,8 @@ function buildExecutiveBrainSnapshot(): string {
     `• Entidades Intercompany / Incorporações mapeadas: ${intercompanyEntities.length} empresa(s)`,
     ``,
     `[DOMÍNIO 1 — TRIBUTÁRIO DE FORNECEDORES & SENTINELA 2027]`,
-    `• Normas tributárias na base: ${taxLegCount} | Fornecedores cadastrados: ${suppliersStats.totalSuppliers}`,
-    `• Economia tributária mapeada (30d): ${fmt(taxSavings.totalEstimatedSavingsBrl)} em ${taxSavings.totalAnalyses} análise(s)`,
+    `• Normas tributárias na base: ${taxLegCount} | Fornecedores cadastrados: ${suppliersCount}`,
+    `• Economia tributária mapeada (30d): ${fmt(taxSavings.totalEstimatedSavingsBrl)} em ${taxSavings.totalConsultations} análise(s)`,
     sentinelOv?.hasDataset
       ? `• Sentinela 2027: ${sentinelOv.progress.auditedCount}/${sentinelOv.progress.totalCommercialPjs} CNPJs auditados (${sentinelOv.progress.percentComplete}%) | Oportunidade 2027 estimada: ${fmt(sentinelOv.kpis.totalEstimatedOpportunity2027Brl)} | Inaptos/Baixados: ${sentinelOv.kpis.irregularPjCount} | Simples Nacional: ${sentinelOv.kpis.simplesPjCount}`
       : `• Sentinela 2027: sem dataset carregado`,
