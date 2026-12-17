@@ -219,6 +219,31 @@ export async function runLaborEfficiencyAnalysis(
     (input.userText?.trim() ||
       'Analise os documentos/anexos trabalhistas enviados acima e proponha a estrutura mais eficiente financeiramente para a BrSuper (Lucro Real).');
 
+  // Arquivamento preventivo ANTES da chamada à IA (garante zero perda mesmo se houver falta de crédito/erro)
+  let driveArchivedCount = 0;
+  let driveReportUrl: string | undefined;
+  const archivedDocIds: string[] = [];
+
+  if (input.rawFiles && input.rawFiles.length > 0) {
+    for (const rf of input.rawFiles) {
+      try {
+        const archivedDoc = await googleDriveService.archiveFile({
+          buffer: rf.buffer,
+          originalFileName: rf.name,
+          mimeType: rf.mimeType,
+          bucket: 'trabalhista_docs',
+          senderName: input.senderName,
+          channel: input.channel,
+          description: `Documento enviado no contexto isolado EficienciaTrabalhista por ${input.senderName}`,
+        });
+        archivedDocIds.push(archivedDoc.id);
+        driveArchivedCount++;
+      } catch (err) {
+        console.warn('[LaborEngine] Aviso ao arquivar anexo trabalhista no Drive:', err);
+      }
+    }
+  }
+
   const aiResult = await runGeminiInteraction({
     moduleId: 'labor-efficiency',
     systemInstruction,
@@ -256,6 +281,10 @@ export async function runLaborEfficiencyAnalysis(
     metrics,
   });
 
+  for (const docId of archivedDocIds) {
+    googleDriveService.linkRecordToAnalysis(docId, record.id);
+  }
+
   if (input.includeGroupHistory !== false) {
     laborKnowledgeBase.appendGroupMemory(
       'user',
@@ -263,30 +292,6 @@ export async function runLaborEfficiencyAnalysis(
       input.userText?.trim() || `[Enviou ${input.attachmentMeta?.length || 1} anexo(s) trabalhista(s)]`
     );
     laborKnowledgeBase.appendGroupMemory('assistant', config.agentName, responseText);
-  }
-
-  // Arquivamento automático na pasta ISOLADA "Amonet - BrSuper / EficienciaTrabalhista" no Google Drive
-  let driveArchivedCount = 0;
-  let driveReportUrl: string | undefined;
-
-  if (input.rawFiles && input.rawFiles.length > 0) {
-    for (const rf of input.rawFiles) {
-      try {
-        await googleDriveService.archiveFile({
-          buffer: rf.buffer,
-          originalFileName: rf.name,
-          mimeType: rf.mimeType,
-          bucket: 'trabalhista_docs',
-          senderName: input.senderName,
-          channel: input.channel,
-          analysisId: record.id,
-          description: `Documento enviado no contexto isolado EficienciaTrabalhista por ${input.senderName}`,
-        });
-        driveArchivedCount++;
-      } catch (err) {
-        console.warn('[LaborEngine] Aviso ao arquivar anexo trabalhista no Drive:', err);
-      }
-    }
   }
 
   try {

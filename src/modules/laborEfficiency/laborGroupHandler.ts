@@ -8,6 +8,7 @@ import { chatStore } from '../../whatsapp/chatStore.js';
 import { sendWhatsAppText, sendReaction } from '../../whatsapp/messenger.js';
 import { MultimodalAttachment, safeTruncate } from '../../ai/geminiClient.js';
 import { googleDriveService } from '../../services/googleDriveService.js';
+import { failedQueueService } from '../../services/failedQueueService.js';
 import { laborKnowledgeBase } from './laborKnowledgeBase.js';
 import {
   runLaborEfficiencyAnalysis,
@@ -460,7 +461,7 @@ export async function processLaborGroupMessage(
 
   const senderName = msg.pushName || 'Equipe BrSuper';
   console.log(
-    `[LaborGroup] 📩 Nova mensagem de ${senderName} em "${groupName}": "${text.slice(0, 80) || '[Anexo]'}"`
+    `[LaborGroup] 📩 Nova mensagem de ${senderName} em "${groupName}": "${text.slice(0, 500) || '[Anexo]'}"`
   );
 
   if (text.startsWith('#')) {
@@ -542,6 +543,15 @@ export async function processLaborGroupMessage(
     console.log(`[LaborGroup] ✅ Análise trabalhista entregue para ${senderName} em "${groupName}".`);
   } catch (err: any) {
     console.error('[LaborGroup] ❌ Erro ao processar análise trabalhista:', err);
+    failedQueueService.enqueue({
+      module: 'labor',
+      groupJid,
+      groupName,
+      senderName,
+      text: text || '',
+      attachmentPaths: [],
+      error: String(err?.message || err).slice(0, 300),
+    });
     await sendReaction(sock, msg, '⚠️');
     await sendWhatsAppText(
       groupJid,

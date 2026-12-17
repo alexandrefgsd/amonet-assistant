@@ -70,6 +70,7 @@ import {
   buildLaborGroupManualText,
 } from '../modules/laborEfficiency/laborGroupHandler.js';
 import { dmWhitelistManager } from '../services/dmWhitelistManager.js';
+import { failedQueueService } from '../services/failedQueueService.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
 import {
   getDailyTaxAuditConfig,
@@ -1489,6 +1490,76 @@ ${
   app.post('/api/labor/memory/clear', (_req, res) => {
     laborKnowledgeBase.clearGroupMemory();
     res.json({ success: true });
+  });
+
+  app.post('/api/labor/reprocess-message', async (req, res) => {
+    try {
+      const { senderName, userText, detailMode, postToGroup, prefixHeader } = req.body || {};
+      if (!userText || !String(userText).trim()) {
+        return res.status(400).json({ success: false, error: 'Informe userText para reprocessar.' });
+      }
+      const out = await runLaborEfficiencyAnalysis({
+        userText: String(userText),
+        senderName: String(senderName || 'Equipe BrSuper'),
+        channel: 'whatsapp_group',
+        includeGroupHistory: true,
+        detailMode: detailMode === 'detailed' ? 'detailed' : 'concise',
+      });
+      let sentToGroup = false;
+      if (postToGroup !== false) {
+        const sock = getActiveSocket();
+        const groupJid =
+          moduleManager.getResolvedGroupJid('labor-efficiency') ||
+          (sock ? await resolveLaborGroupJid(sock) : null);
+        if (groupJid && sock) {
+          const msgBody = prefixHeader
+            ? `${prefixHeader}\n\n${out.formattedWhatsAppMessage}`
+            : out.formattedWhatsAppMessage;
+          sentToGroup = await sendWhatsAppText(groupJid, msgBody, { sock });
+        }
+      }
+      res.json({ success: true, sentToGroup, record: out.record });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/failed-queue', (req, res) => {
+    const mod = req.query.module === 'tax' || req.query.module === 'labor' ? req.query.module : undefined;
+    const onlyPending = req.query.onlyPending === 'true';
+    res.json({ items: failedQueueService.list(mod, onlyPending) });
+  });
+
+  app.get('/api/logs/pm2-tail', (req, res) => {
+    try {
+      const home = process.env.HOME || '/home/ubuntu';
+      const search = String(req.query.search || '').toLowerCase().trim();
+      const maxLines = Math.min(parseInt(String(req.query.lines || '400'), 10) || 400, 2000);
+      const outPath = path.join(home, '.pm2', 'logs', `${config.pm2AppName}-out.log`);
+      const errPath = path.join(home, '.pm2', 'logs', `${config.pm2AppName}-error.log`);
+
+      const readTail = (p: string, maxBytes = 600_000): string[] => {
+        if (!fs.existsSync(p)) return [];
+        const stat = fs.statSync(p);
+        const start = Math.max(0, stat.size - maxBytes);
+        const fd = fs.openSync(p, 'r');
+        const buf = Buffer.alloc(stat.size - start);
+        fs.readSync(fd, buf, 0, buf.length, start);
+        fs.closeSync(fd);
+        let lines = buf.toString('utf-8').split(/\r?\n/).filter(Boolean);
+        if (search) lines = lines.filter((l) => l.toLowerCase().includes(search));
+        return lines.slice(-maxLines);
+      };
+
+      res.json({
+        outPath,
+        errPath,
+        outLines: readTail(outPath),
+        errLines: readTail(errPath),
+      });
+    } catch (err: any) {
+      res.status(500).json({ error: err?.message || String(err) });
+    }
   });
 
   // ==============================================================

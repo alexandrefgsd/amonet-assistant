@@ -428,7 +428,7 @@ class AmonetGoogleDriveService {
     };
 
     this.index.unshift(record);
-    if (this.index.length > 500) this.index = this.index.slice(0, 500);
+    if (this.index.length > 5000) this.index = this.index.slice(0, 5000);
     this.saveIndex();
 
     // Tentar upload imediato para o Google Drive

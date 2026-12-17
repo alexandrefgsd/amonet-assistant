@@ -528,8 +528,8 @@ class TaxKnowledgeBaseManager {
       ...entry,
     };
     this.analyses.unshift(rec);
-    if (this.analyses.length > 300) {
-      this.analyses = this.analyses.slice(0, 300);
+    if (this.analyses.length > 3000) {
+      this.analyses = this.analyses.slice(0, 3000);
     }
     this.saveAnalyses();
     return rec;

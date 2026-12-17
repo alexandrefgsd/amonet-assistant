@@ -1,4 +1,5 @@
 import fs from 'fs';
+import path from 'path';
 import { config } from '../../config/env.js';
 import { googleDriveService, ArchivedTaxFileRecord } from '../../services/googleDriveService.js';
 import { moduleManager } from '../../services/moduleManager.js';
@@ -105,21 +106,34 @@ class TaxReprocessService {
     records: ArchivedTaxFileRecord[];
   } {
     const allFiles = googleDriveService.getAllArchivedFiles();
-    const analyses = taxKnowledgeBase.listAnalyses(1000);
+    const analyses = taxKnowledgeBase.listAnalyses(3000);
 
     const completedFileIds = new Set<string>();
     const completedSavedNames = new Set<string>();
     const completedDayAndOrigName = new Set<string>();
+    const completedNormalizedNames = new Set<string>();
+    const normKey = (s: string) =>
+      String(s || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-z0-9]+/g, '');
 
     for (const a of analyses) {
       const day = String(a.timestamp || '').slice(0, 10);
       for (const att of a.attachments || []) {
-        if (att?.name) completedDayAndOrigName.add(`${day}::${att.name}`);
+        if (att?.name) {
+          completedDayAndOrigName.add(`${day}::${att.name}`);
+          completedNormalizedNames.add(`${day}::${normKey(att.name)}`);
+        }
       }
       for (const af of a.archivedFiles || []) {
         if (af?.id) completedFileIds.add(af.id);
         if (af?.savedFileName) completedSavedNames.add(af.savedFileName);
-        if (af?.originalFileName) completedDayAndOrigName.add(`${day}::${af.originalFileName}`);
+        if (af?.originalFileName) {
+          completedDayAndOrigName.add(`${day}::${af.originalFileName}`);
+          completedNormalizedNames.add(`${day}::${normKey(af.originalFileName)}`);
+        }
       }
     }
 
@@ -140,7 +154,8 @@ class TaxReprocessService {
       if (
         completedFileIds.has(f.id) ||
         completedSavedNames.has(f.savedFileName) ||
-        completedDayAndOrigName.has(`${day}::${f.originalFileName}`)
+        completedDayAndOrigName.has(`${day}::${f.originalFileName}`) ||
+        completedNormalizedNames.has(`${day}::${normKey(f.originalFileName)}`)
       ) {
         continue;
       }
@@ -149,6 +164,52 @@ class TaxReprocessService {
       seenSaved.add(f.savedFileName);
 
       matchedRecords.push(f);
+    }
+
+    // Também varre o diretório em disco (caso o índice antigo de 500 itens tenha truncado arquivos recentes)
+    try {
+      const indexedSaved = new Set(allFiles.map((f) => f.savedFileName));
+      const extBaseDir = path.join(config.dataDir, 'tax_archive', 'fornecedores_externos');
+      if (fs.existsSync(extBaseDir)) {
+        const months = fs.readdirSync(extBaseDir);
+        for (const ym of months) {
+          const monthDir = path.join(extBaseDir, ym);
+          if (!fs.statSync(monthDir).isDirectory()) continue;
+          for (const fname of fs.readdirSync(monthDir)) {
+            if (indexedSaved.has(fname) || seenSaved.has(fname) || completedSavedNames.has(fname)) continue;
+            if (fname.includes('Comprovante_CNPJ_') || fname.includes('Parecer_')) continue;
+            if (!/\.(pdf|xml|jpg|jpeg|png|webp|csv|txt)$/i.test(fname)) continue;
+            const fullPath = path.join(monthDir, fname);
+            const stat = fs.statSync(fullPath);
+            if (sinceMs > 0 && stat.mtimeMs < sinceMs) continue;
+            const dayFromName = fname.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] || new Date(stat.mtimeMs).toISOString().slice(0, 10);
+            const guessedOrig = fname.replace(/^\d{4}-\d{2}-\d{2}_\d{2}h\d{2}_(?:[^_]+_+)?/, '') || fname;
+            if (completedNormalizedNames.has(`${dayFromName}::${normKey(guessedOrig)}`)) continue;
+
+            seenSaved.add(fname);
+            matchedRecords.push({
+              id: `disk-${fname}`,
+              bucket: 'fornecedores_externos',
+              yearMonth: ym,
+              originalFileName: guessedOrig,
+              savedFileName: fname,
+              mimeType: fname.toLowerCase().endsWith('.pdf')
+                ? 'application/pdf'
+                : fname.toLowerCase().endsWith('.xml')
+                ? 'application/xml'
+                : 'application/octet-stream',
+              sizeBytes: stat.size,
+              senderName: 'Equipe BrSuper',
+              channel: 'whatsapp_group',
+              localPath: fullPath,
+              driveSyncStatus: 'synced',
+              createdAt: new Date(stat.mtimeMs).toISOString(),
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.warn('[TaxReprocess] Aviso ao varrer arquivos em disco:', err);
     }
 
     // Ordem cronológica (mais antigos primeiro)
@@ -430,7 +491,7 @@ class TaxReprocessService {
             opts.notifyGroup &&
             opts.notifyMode === 'digest' &&
             groupJid &&
-            chunkBuffer.length >= 15
+            chunkBuffer.length >= 25
           ) {
             await this.postDigestChunk(
               groupJid,

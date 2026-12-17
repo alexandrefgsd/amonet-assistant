@@ -20,6 +20,7 @@ import { supplierRegistry } from '../../services/supplierRegistry.js';
 import { supplierSentinelService } from '../../services/supplierSentinelService.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { googleDriveService } from '../../services/googleDriveService.js';
+import { failedQueueService } from '../../services/failedQueueService.js';
 import {
   getBrasiliaYesterdayKey,
   getDailyTaxAuditConfig,
@@ -881,6 +882,15 @@ export async function processTaxGroupMessage(
     console.log(`[TaxGroup] ✅ Análise tributária entregue para ${senderName} em "${groupName}".`);
   } catch (err: any) {
     console.error('[TaxGroup] ❌ Erro ao processar análise tributária:', err);
+    failedQueueService.enqueue({
+      module: 'tax',
+      groupJid,
+      groupName,
+      senderName,
+      text: text || '',
+      attachmentPaths: [],
+      error: String(err?.message || err).slice(0, 300),
+    });
     await sendReaction(sock, msg, '⚠️');
     await sendWhatsAppText(
       groupJid,
