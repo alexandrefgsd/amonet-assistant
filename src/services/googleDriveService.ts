@@ -662,6 +662,20 @@ class AmonetGoogleDriveService {
     return this.index.slice(0, limit);
   }
 
+  public getAllArchivedFiles(): ArchivedTaxFileRecord[] {
+    this.ensureIndexLoaded();
+    return [...this.index];
+  }
+
+  public linkRecordToAnalysis(recordId: string, analysisId: string): void {
+    this.ensureIndexLoaded();
+    const found = this.index.find((r) => r.id === recordId);
+    if (found && !found.analysisId) {
+      found.analysisId = analysisId;
+      this.saveIndex();
+    }
+  }
+
   public async getStatus(): Promise<DriveStatusSummary> {
     this.ensureIndexLoaded();
     if (!this.drive) this.initAuth();

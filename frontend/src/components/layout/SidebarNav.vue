@@ -51,6 +51,7 @@ const navItems = [
   { to: '/tax-analysis', icon: '⚖️', label: 'Análise Tributária' },
   { to: '/suppliers', icon: '🤝', label: 'Fornecedores' },
   { to: '/sentinel', icon: '🛡️', label: 'Sentinela 2027' },
+  { to: '/ixc-audit', icon: '🔌', label: 'Crítica IXC (D-1)' },
   { to: '/tax-radar', icon: '📡', label: 'Radar Tributário' },
   { to: '/labor-efficiency', icon: '👷', label: 'Eficiência Trabalhista' },
   { to: '/tenders', icon: '🚨', label: 'Licitações PNCP' },

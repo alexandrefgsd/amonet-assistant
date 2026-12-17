@@ -35,6 +35,7 @@ import {
   resolveTaxAnalysisGroupJid,
   buildGroupManualText,
 } from '../modules/taxAnalysis/taxGroupHandler.js';
+import { taxReprocessService } from '../modules/taxAnalysis/taxReprocessService.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../services/supplierRegistry.js';
 import { supplierSentinelService } from '../services/supplierSentinelService.js';
@@ -70,6 +71,15 @@ import {
 } from '../modules/laborEfficiency/laborGroupHandler.js';
 import { dmWhitelistManager } from '../services/dmWhitelistManager.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
+import {
+  getDailyTaxAuditConfig,
+  updateDailyTaxAuditConfig,
+  listDailyTaxAuditHistory,
+  runDailyTaxAudit,
+  getBrasiliaYesterdayKey,
+} from '../modules/ixcTaxAudit/dailyTaxAuditEngine.js';
+import { getNextScheduledRunInfo } from '../modules/ixcTaxAudit/dailyTaxAuditScheduler.js';
+import { ixcHubClient } from '../modules/ixcTaxAudit/ixcHubClient.js';
 
 function generateQrSvg(qrRaw: string): string {
   const req = createRequire(import.meta.url);
@@ -1173,6 +1183,41 @@ ${
     }
   });
 
+  // ==============================================================
+  // REPROCESSAMENTO DE NFs ARQUIVADAS SEM ANÁLISE (EX: FALTA DE CRÉDITO)
+  // ==============================================================
+  app.get('/api/tax/reprocess/scan', (req, res) => {
+    const sinceIso = typeof req.query.sinceIso === 'string' ? req.query.sinceIso : null;
+    const scan = taxReprocessService.scanUnprocessedFiles({ sinceIso });
+    res.json({
+      totalIndexedFiles: scan.totalIndexedFiles,
+      totalCompletedAnalyses: scan.totalCompletedAnalyses,
+      pendingCount: scan.candidates.length,
+      readableCount: scan.candidates.filter((c) => c.localExists).length,
+      candidates: scan.candidates,
+    });
+  });
+
+  app.get('/api/tax/reprocess/status', (_req, res) => {
+    res.json(taxReprocessService.getStatus());
+  });
+
+  app.post('/api/tax/reprocess/start', (req, res) => {
+    const { sinceIso, notifyGroup, notifyMode, delayMs, maxItems } = req.body || {};
+    const out = taxReprocessService.startBatchReprocess({
+      sinceIso: typeof sinceIso === 'string' ? sinceIso : null,
+      notifyGroup: notifyGroup !== false,
+      notifyMode: notifyMode === 'individual' || notifyMode === 'none' ? notifyMode : 'digest',
+      delayMs: typeof delayMs === 'number' ? delayMs : 2000,
+      maxItems: typeof maxItems === 'number' ? maxItems : undefined,
+    });
+    res.json(out);
+  });
+
+  app.post('/api/tax/reprocess/stop', (_req, res) => {
+    res.json({ success: true, state: taxReprocessService.stop() });
+  });
+
   app.get('/api/drive/auth-url', (_req, res) => {
     try {
       const authUrl = googleDriveService.getAuthUrl();
@@ -1481,6 +1526,103 @@ ${
   app.delete('/api/dm-whitelist/:id', (req, res) => {
     const deleted = dmWhitelistManager.deleteEntry(req.params.id);
     res.json({ success: deleted, entries: dmWhitelistManager.listEntries() });
+  });
+
+  // ==============================================================
+  // MÓDULO IXC HUB — CRÍTICA TRIBUTÁRIA DIÁRIA (D-1)
+  // ==============================================================
+  app.get('/api/ixc-audit/status', async (_req, res) => {
+    try {
+      const [hubHealth, nextSchedule] = await Promise.all([
+        ixcHubClient.getHealth(),
+        Promise.resolve(getNextScheduledRunInfo()),
+      ]);
+      const auditConfig = getDailyTaxAuditConfig();
+      const history = listDailyTaxAuditHistory(20);
+      res.json({
+        success: true,
+        hubHealth,
+        auditConfig,
+        nextSchedule,
+        yesterdayDate: getBrasiliaYesterdayKey(),
+        latestReport: history[0] || null,
+        historyCount: history.length,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.put('/api/ixc-audit/config', (req, res) => {
+    try {
+      const body = req.body || {};
+      const updated = updateDailyTaxAuditConfig({
+        ...(typeof body.autoSendEnabled === 'boolean' ? { autoSendEnabled: body.autoSendEnabled } : {}),
+        ...(typeof body.sendHour === 'number' ? { sendHour: Math.max(0, Math.min(23, body.sendHour)) } : {}),
+        ...(typeof body.sendMinute === 'number' ? { sendMinute: Math.max(0, Math.min(59, body.sendMinute)) } : {}),
+        ...(Array.isArray(body.branchIds) ? { branchIds: body.branchIds.map(String) } : {}),
+        ...(Array.isArray(body.extraHolidays) ? { extraHolidays: body.extraHolidays.map(String) } : {}),
+        ...(typeof body.useAiExecutiveSynthesis === 'boolean'
+          ? { useAiExecutiveSynthesis: body.useAiExecutiveSynthesis }
+          : {}),
+      });
+      res.json({
+        success: true,
+        auditConfig: updated,
+        nextSchedule: getNextScheduledRunInfo(),
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.get('/api/ixc-audit/history', (req, res) => {
+    const limit = parseInt(String(req.query.limit || '30'), 10) || 30;
+    res.json({ success: true, reports: listDailyTaxAuditHistory(limit) });
+  });
+
+  app.post('/api/ixc-audit/run', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const simulate = Boolean(body.simulate);
+      const notifyGroup = Boolean(body.notifyGroup);
+      const referenceDate =
+        typeof body.referenceDate === 'string' && body.referenceDate.trim()
+          ? body.referenceDate.trim()
+          : getBrasiliaYesterdayKey();
+
+      const out = await runDailyTaxAudit({
+        referenceDate,
+        branchIds: Array.isArray(body.branchIds) ? body.branchIds.map(String) : undefined,
+        simulate,
+        triggeredBy: `Painel Web (${simulate ? 'Simulação Dry-Run' : 'Sob demanda'})`,
+        refreshFromHub: !simulate,
+      });
+
+      if (!out.ok || !out.report) {
+        return res.status(out.standby ? 503 : 500).json({
+          success: false,
+          standby: Boolean(out.standby),
+          error: out.error || 'Falha ao gerar crítica tributária.',
+        });
+      }
+
+      let notifiedGroup = false;
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+        if (groupJid) {
+          notifiedGroup = await sendWhatsAppText(groupJid, out.report.formattedWhatsAppMessage);
+        }
+      }
+
+      res.json({
+        success: true,
+        notifiedGroup,
+        report: out.report,
+      });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   // ==============================================================

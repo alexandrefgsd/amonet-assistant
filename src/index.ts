@@ -8,6 +8,7 @@ import { supplierSentinelService } from './services/supplierSentinelService.js';
 import { dmWhitelistManager } from './services/dmWhitelistManager.js';
 import { startTaxRadarScheduler } from './modules/taxAnalysis/taxLegislationRadar.js';
 import { startLaborRadarScheduler } from './modules/laborEfficiency/laborLegislationRadar.js';
+import { startDailyTaxAuditScheduler } from './modules/ixcTaxAudit/dailyTaxAuditScheduler.js';
 
 async function bootstrap() {
   const company = companyProfileManager.getDefaultProfile();
@@ -38,9 +39,10 @@ async function bootstrap() {
     console.error(`[Bootstrap] ⚠️ Erro ao iniciar Painel Web na porta ${config.port}:`, err);
   }
 
-  // Inicia o agendador do Radar Tributário, Radar Trabalhista, Google Drive e retomada do Sentinela 2027
+  // Inicia o agendador do Radar Tributário, Radar Trabalhista, Crítica Diária IXC, Google Drive e Sentinela 2027
   startTaxRadarScheduler();
   startLaborRadarScheduler();
+  startDailyTaxAuditScheduler();
   googleDriveService.startDriveSyncScheduler();
   supplierSentinelService.resumePendingAuditIfNeeded();
 

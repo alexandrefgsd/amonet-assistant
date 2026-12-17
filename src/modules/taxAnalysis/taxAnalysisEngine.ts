@@ -39,6 +39,7 @@ export interface TaxAnalysisInput {
   attachmentMeta?: Array<{ name: string; mimeType: string; sizeBytes: number }>;
   extractedTextFiles?: Array<{ name: string; content: string }>;
   rawFiles?: RawUploadedFile[];
+  preArchivedOriginals?: ArchivedTaxFileRecord[];
   includeGroupHistory?: boolean;
   detailMode?: 'concise' | 'detailed';
 }
@@ -685,8 +686,10 @@ ${styleRulesBlock}`;
   const attachmentNames = (input.attachmentMeta || []).map((a) => a.name).join(', ');
 
   // 2.2 Arquivamento automático no Google Drive de TODOS os arquivos enviados (antes mesmo da IA, para nunca perder anexos)
-  const archivedOriginals: ArchivedTaxFileRecord[] = [];
-  if (input.rawFiles && input.rawFiles.length > 0) {
+  const archivedOriginals: ArchivedTaxFileRecord[] = input.preArchivedOriginals
+    ? [...input.preArchivedOriginals]
+    : [];
+  if (archivedOriginals.length === 0 && input.rawFiles && input.rawFiles.length > 0) {
     const driveBucket = isIntercompanyContext ? 'intercompany' : 'fornecedores_externos';
     const firstSupplier = consultedSupplierProfiles[0];
     const prefixLabel = isIntercompanyContext
@@ -877,6 +880,9 @@ ${styleRulesBlock}`;
   }
 
   if (allArchivedRecords.length > 0) {
+    for (const orig of archivedOriginals) {
+      googleDriveService.linkRecordToAnalysis(orig.id, record.id);
+    }
     const archivedRefs: TaxArchivedFileRef[] = allArchivedRecords.map((a) => ({
       id: a.id,
       originalFileName: a.originalFileName,

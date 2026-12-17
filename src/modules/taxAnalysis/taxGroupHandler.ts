@@ -20,6 +20,13 @@ import { supplierRegistry } from '../../services/supplierRegistry.js';
 import { supplierSentinelService } from '../../services/supplierSentinelService.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { googleDriveService } from '../../services/googleDriveService.js';
+import {
+  getBrasiliaYesterdayKey,
+  getDailyTaxAuditConfig,
+  runDailyTaxAudit,
+} from '../ixcTaxAudit/dailyTaxAuditEngine.js';
+import { getNextScheduledRunInfo } from '../ixcTaxAudit/dailyTaxAuditScheduler.js';
+import { ixcHubClient } from '../ixcTaxAudit/ixcHubClient.js';
 
 interface TaxGroupState {
   welcomeSent: boolean;
@@ -114,6 +121,8 @@ export function buildGroupManualText(): string {
     `• *#fornecedores [busca]* — Consulta fornecedores cadastrados e eficiência\n` +
     `• *#economia* — Resumo do poder de economia gerado pelo grupo\n` +
     `• *#sentinela* — Status da auditoria de fornecedores & Força-Tarefa 2027\n` +
+    `• *#saude* (ou *#critica*) — Resumo de Saúde Tributária dos lançamentos D-1 do IXC (Filiais 1 e 2)\n` +
+    `• *#saude simular* — Testa o Resumo de Saúde Tributária em modo simulação (sem consumir o IXC)\n` +
     `• *#drive* — Link da pasta com todos os arquivos e pareceres\n` +
     `• *#limpar* — Inicia uma nova comparação do zero\n` +
     `• *#ajuda* — Reenvia este manual\n\n` +
@@ -359,6 +368,94 @@ async function handleGroupCommand(
         quoted: msg,
         sock,
       });
+    }
+    return true;
+  }
+
+  if (
+    lower === '#saude' ||
+    lower === '#saúde' ||
+    lower === '#saude tributaria' ||
+    lower === '#saúde tributária' ||
+    lower === '#critica' ||
+    lower === '#crítica' ||
+    lower === '#critica ontem' ||
+    lower === '#crítica ontem' ||
+    lower.startsWith('#saude ') ||
+    lower.startsWith('#saúde ') ||
+    lower.startsWith('#critica ') ||
+    lower.startsWith('#crítica ')
+  ) {
+    const arg = text
+      .replace(/^#(sa[uú]de(\s+tribut[aá]ria)?|cr[ií]tica)\s*/i, '')
+      .trim()
+      .toLowerCase();
+
+    if (arg === 'status') {
+      const [hubHealth, nextInfo] = await Promise.all([
+        ixcHubClient.getHealth(),
+        Promise.resolve(getNextScheduledRunInfo()),
+      ]);
+      const cfg = getDailyTaxAuditConfig();
+      const statusText = [
+        `🔌 *Status da Crítica Tributária Diária IXC — ${config.agentName}*`,
+        ``,
+        `• *IXC Hub:* ${hubHealth.reachable ? (hubHealth.syncEnabled ? '🟢 Ativo (Somente-Leitura)' : '⏸️ Standby (Zero Consumo IXC)') : '🔴 Offline / Não iniciado'}`,
+        `• *Filiais Monitoradas:* ${cfg.branchIds.map((id) => (id === '1' ? '1 - AS Informática' : id === '2' ? '2 - Rawnet' : `Filial ${id}`)).join(' | ')}`,
+        `• *Envio Automático:* ${cfg.autoSendEnabled ? `✅ Ativo (Seg–Sex às ${nextInfo.sendTime}, exceto feriados)` : '⏸️ Pausado'}`,
+        `• *Próximo Dia Útil Programado:* ${nextInfo.nextRunDate.split('-').reverse().join('/')} às ${nextInfo.sendTime}` +
+          (nextInfo.todayIsHoliday ? ` _(hoje é feriado: ${nextInfo.todayHolidayName})_` : ''),
+        hubHealth.watermark?.fnApagarLastId != null
+          ? `• *Marco Zero (High-Watermark):* \`fn_apagar.id = ${hubHealth.watermark.fnApagarLastId}\``
+          : `• *Marco Zero:* _Ainda não inicializado (nenhum dado antigo será consumido)_`,
+        ``,
+        `💡 _Use \`#saude\` para solicitar a crítica de ontem sob demanda ou \`#saude simular\` para testar em Dry-Run._`,
+      ].join('\n');
+      await sendWhatsAppText(groupJid, statusText, { quoted: msg, sock });
+      return true;
+    }
+
+    const isSim = arg === 'simular' || arg === 'simulacao' || arg === 'simulação' || arg === 'teste' || arg === 'dry-run';
+    let refDate = getBrasiliaYesterdayKey();
+
+    // Suporta #saude DD/MM/AAAA ou #saude YYYY-MM-DD
+    const brDateMatch = arg.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    const isoDateMatch = arg.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (brDateMatch) {
+      refDate = `${brDateMatch[3]}-${brDateMatch[2]}-${brDateMatch[1]}`;
+    } else if (isoDateMatch) {
+      refDate = isoDateMatch[0];
+    }
+
+    await sendReaction(sock, msg, isSim ? '🧪' : '⚖️');
+    try {
+      const res = await runDailyTaxAudit({
+        referenceDate: refDate,
+        simulate: isSim,
+        triggeredBy: `${senderName} (WhatsApp sob demanda)`,
+        refreshFromHub: !isSim,
+      });
+
+      if (!res.ok || !res.report) {
+        await sendReaction(sock, msg, '⏸️');
+        const standbyNotice = res.standby
+          ? `⏸️ *IXC Hub em Modo Standby (Sem Consumo de Dados)*\n\n` +
+            `Conforme combinado, a integração com o ERP IXC Soft ainda está com a trava de segurança ligada (\`IXC_SYNC_ENABLED=false\`) e *nenhum dado foi consumido*.\n\n` +
+            `🧪 Para visualizar agora como ficará o *Resumo de Saúde Tributária* (Filial 1 - AS Informática e Filial 2 - Rawnet), envie:\n• \`#saude simular\``
+          : `⚠️ Não foi possível gerar a crítica tributária de ${refDate.split('-').reverse().join('/')}: ${res.error || 'Erro desconhecido'}`;
+        await sendWhatsAppText(groupJid, standbyNotice, { quoted: msg, sock });
+        return true;
+      }
+
+      await sendWhatsAppText(groupJid, res.report.formattedWhatsAppMessage, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+    } catch (err: any) {
+      await sendReaction(sock, msg, '⚠️');
+      await sendWhatsAppText(
+        groupJid,
+        `⚠️ Erro ao executar a crítica tributária IXC: ${err?.message || err}`,
+        { quoted: msg, sock }
+      );
     }
     return true;
   }

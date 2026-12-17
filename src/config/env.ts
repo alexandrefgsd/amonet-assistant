@@ -48,6 +48,16 @@ export const config = {
   laborRadarWeeklyHour: parseInt(process.env.LABOR_RADAR_WEEKLY_HOUR || '8', 10),
   laborRadarWeeklyMinute: parseInt(process.env.LABOR_RADAR_WEEKLY_MINUTE || '45', 10),
 
+  // Módulo IXC Hub — Crítica Tributária Diária (D-1) no grupo AnaliseTributoFornecedor
+  ixcHubUrl: process.env.IXC_HUB_URL || 'http://127.0.0.1:3335',
+  ixcHubApiKey: process.env.IXC_HUB_API_KEY || 'brsuper-ixc-hub-dev-key',
+  ixcDailyAuditHour: parseInt(process.env.IXC_DAILY_AUDIT_HOUR || '9', 10),
+  ixcDailyAuditMinute: parseInt(process.env.IXC_DAILY_AUDIT_MINUTE || '0', 10),
+  ixcEnabledBranches: (process.env.IXC_ENABLED_BRANCHES || '1,2')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
+
   // Google Drive (mesma conta usada pela Cora — pasta Thor - Assistente / Amonet - BrSuper)
   googleDriveThorRootId: process.env.GOOGLE_DRIVE_THOR_ROOT_ID || '1h0mqbspopaN_G8ScmcFBxckIELZ5cWGc',
   googleDriveAmonetFolderId: process.env.GOOGLE_DRIVE_AMONET_FOLDER_ID || '1bvfoKYPlmWINOiwKNxnNNg2hUm_oUJlL',
