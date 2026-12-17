@@ -21,6 +21,7 @@ import { taxKnowledgeBase } from '../modules/taxAnalysis/taxKnowledgeBase.js';
 import {
   runTaxSupplierAnalysis,
   generateExecutiveSavingsReport,
+  generateFullSupplierPortfolioBalance,
   backfillMissingFinancialMetrics,
   RawUploadedFile,
 } from '../modules/taxAnalysis/taxAnalysisEngine.js';
@@ -274,7 +275,7 @@ ${
       stats: {
         legislationCount: legislation.length,
         criticalLegislationCount: legislation.filter((l) => l.impact === 'critico').length,
-        analysesCount: taxKnowledgeBase.listAnalyses(300).length,
+        analysesCount: taxKnowledgeBase.listAnalyses(3000).length,
         suppliersCount: supplierRegistry.listSuppliers().length,
         activeRulesCount: rules.filter((r) => r.active).length,
         groupMemoryTurns: taxKnowledgeBase.getGroupMemory().length,
@@ -1217,6 +1218,35 @@ ${
 
   app.post('/api/tax/reprocess/stop', (_req, res) => {
     res.json({ success: true, state: taxReprocessService.stop() });
+  });
+
+  app.post('/api/tax/portfolio-balance', async (req, res) => {
+    try {
+      const periodDays =
+        req.body?.periodDays === null || req.body?.periodDays === undefined
+          ? null
+          : Number(req.body.periodDays);
+      const detailMode = req.body?.detailMode === 'detailed' ? 'detailed' : 'concise';
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const repSt = taxReprocessService.getStatus();
+      const out = await generateFullSupplierPortfolioBalance({
+        periodDays,
+        detailMode,
+        reprocessInfo: {
+          isRunning: repSt.isRunning,
+          processedCount: repSt.processedCount,
+          totalQueued: repSt.totalQueued,
+        },
+      });
+      let sentToGroup = false;
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+        if (groupJid) sentToGroup = await sendWhatsAppText(groupJid, out.reportMarkdown);
+      }
+      res.json({ success: true, sentToGroup, ...out });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   app.get('/api/drive/auth-url', (_req, res) => {

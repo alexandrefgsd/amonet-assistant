@@ -275,7 +275,7 @@ export async function backfillMissingFinancialMetrics(maxItems = 25): Promise<{
   processed: number;
   updated: number;
 }> {
-  const all = taxKnowledgeBase.listAnalyses(300);
+  const all = taxKnowledgeBase.listAnalyses(3000);
   const missing = all
     .filter((a) => !a.financialMetrics && a.contextScope !== 'intercompany_incorporacao')
     .slice(0, maxItems);
@@ -290,6 +290,300 @@ export async function backfillMissingFinancialMetrics(maxItems = 25): Promise<{
   }
 
   return { processed: missing.length, updated };
+}
+
+/**
+ * Constrói um raio-X consolidado 100% factual de TODAS as análises de fornecedores (até 3000)
+ * e de TODA a base de fornecedores cadastrados, evitando que a Amonet responda apenas sobre os últimos itens.
+ */
+export function buildPortfolioSnapshotData(periodDays: number | null = null) {
+  const allAnalyses = taxKnowledgeBase.listAnalyses(3000);
+  const cutoff = periodDays && periodDays > 0 ? Date.now() - periodDays * 24 * 60 * 60 * 1000 : 0;
+  const periodAll = allAnalyses.filter((a) => !cutoff || new Date(a.timestamp).getTime() >= cutoff);
+  const externalAnalyses = periodAll.filter((a) => a.contextScope !== 'intercompany_incorporacao');
+  const intercompanyCount = periodAll.length - externalAnalyses.length;
+  const savingsSummary = taxKnowledgeBase.getSavingsSummary(periodDays);
+
+  // Agregação por fornecedor nas análises do período
+  const bySupplier = new Map<
+    string,
+    {
+      cnpjFormatted: string;
+      legalName: string;
+      uf: string;
+      regime: string;
+      analysesCount: number;
+      grossTotalBrl: number;
+      savingsTotalBrl: number;
+      topAction: string;
+    }
+  >();
+
+  let simplesAnalysesCount = 0;
+  let meiAnalysesCount = 0;
+  let normalAnalysesCount = 0;
+  let unknownRegimeAnalysesCount = 0;
+
+  for (const rec of externalAnalyses) {
+    const gross = Number(rec.financialMetrics?.grossQuoteValueBrl || 0);
+    const sav = Number(rec.financialMetrics?.estimatedSavingsBrl || 0);
+    const action = rec.financialMetrics?.recommendedAction || '';
+    const sups = rec.consultedSuppliers || [];
+
+    if (sups.length === 0) {
+      unknownRegimeAnalysesCount++;
+    } else {
+      const first = sups[0];
+      const regLow = String(first.inferredCurrentRegime || '').toLowerCase();
+      if (regLow.includes('mei')) meiAnalysesCount++;
+      else if (regLow.includes('simples')) simplesAnalysesCount++;
+      else if (regLow.includes('real') || regLow.includes('presumido') || regLow.includes('normal')) {
+        normalAnalysesCount++;
+      } else {
+        unknownRegimeAnalysesCount++;
+      }
+
+      const key = first.cnpj || first.legalName;
+      const cur = bySupplier.get(key) || {
+        cnpjFormatted: first.cnpjFormatted || first.cnpj,
+        legalName: first.legalName,
+        uf: first.uf || '',
+        regime: first.inferredCurrentRegime || 'Não identificado',
+        analysesCount: 0,
+        grossTotalBrl: 0,
+        savingsTotalBrl: 0,
+        topAction: action,
+      };
+      cur.analysesCount += 1;
+      cur.grossTotalBrl += gross;
+      cur.savingsTotalBrl += sav;
+      if (!cur.topAction && action) cur.topAction = action;
+      bySupplier.set(key, cur);
+    }
+  }
+
+  const suppliersAnalyzedList = Array.from(bySupplier.values());
+  const topSuppliersBySavings = [...suppliersAnalyzedList]
+    .filter((s) => s.savingsTotalBrl > 0)
+    .sort((a, b) => b.savingsTotalBrl - a.savingsTotalBrl)
+    .slice(0, 12);
+
+  const topSuppliersByVolume = [...suppliersAnalyzedList]
+    .filter((s) => s.grossTotalBrl > 0)
+    .sort((a, b) => b.grossTotalBrl - a.grossTotalBrl)
+    .slice(0, 10);
+
+  const topSuppliersByCount = [...suppliersAnalyzedList]
+    .sort((a, b) => b.analysesCount - a.analysesCount)
+    .slice(0, 10);
+
+  // Raio-X da base cadastrada de fornecedores (supplierRegistry)
+  const allRegistered = supplierRegistry.listSuppliers();
+  let regSimples = 0;
+  let regMei = 0;
+  let regNormal = 0;
+  let regIrregular = 0;
+  let regAtencao = 0;
+  let regEffAlta = 0;
+  let regEffMedia = 0;
+  let regEffBaixa = 0;
+  let regEffRisco = 0;
+  const irregularList: Array<{ legalName: string; cnpjFormatted: string; status: string; uf: string }> = [];
+
+  for (const s of allRegistered) {
+    if (s.meiOptant === true || String(s.inferredCurrentRegime).toLowerCase().includes('mei')) regMei++;
+    else if (s.simplesOptant === true || String(s.inferredCurrentRegime).toLowerCase().includes('simples')) regSimples++;
+    else regNormal++;
+
+    if (s.regularityLevel === 'IRREGULAR') {
+      regIrregular++;
+      if (irregularList.length < 10) {
+        irregularList.push({
+          legalName: s.legalName,
+          cnpjFormatted: s.cnpjFormatted,
+          status: s.registrationStatus || 'IRREGULAR',
+          uf: s.uf || '',
+        });
+      }
+    } else if (s.regularityLevel === 'ATENCAO') {
+      regAtencao++;
+    }
+
+    if (s.efficiencyRating === 'alta') regEffAlta++;
+    else if (s.efficiencyRating === 'media') regEffMedia++;
+    else if (s.efficiencyRating === 'baixa') regEffBaixa++;
+    else regEffRisco++;
+  }
+
+  return {
+    periodDays,
+    totalAnalysesInPeriod: externalAnalyses.length,
+    intercompanyCount,
+    uniqueSuppliersInPeriod: suppliersAnalyzedList.length,
+    savingsSummary,
+    regimeBreakdownInAnalyses: {
+      normal: normalAnalysesCount,
+      simples: simplesAnalysesCount,
+      mei: meiAnalysesCount,
+      unknown: unknownRegimeAnalysesCount,
+    },
+    topSuppliersBySavings,
+    topSuppliersByVolume,
+    topSuppliersByCount,
+    registryStats: {
+      totalRegistered: allRegistered.length,
+      regNormal,
+      regSimples,
+      regMei,
+      regIrregular,
+      regAtencao,
+      regEffAlta,
+      regEffMedia,
+      regEffBaixa,
+      regEffRisco,
+      irregularList,
+    },
+  };
+}
+
+export function buildPortfolioSnapshotForPrompt(periodDays: number | null = null): string {
+  const d = buildPortfolioSnapshotData(periodDays);
+  const s = d.savingsSummary;
+  const r = d.registryStats;
+  const periodLabel = periodDays === 1 ? 'HOJE (últimas 24h)' : periodDays ? `ÚLTIMOS ${periodDays} DIAS` : 'TODO O HISTÓRICO CONSOLIDADO';
+
+  const topSavLines = d.topSuppliersBySavings
+    .map(
+      (x, i) =>
+        `${i + 1}. ${x.legalName} (${x.cnpjFormatted} | ${x.uf} | ${x.regime}) — ${x.analysesCount} NF(s), Volume ${formatBrl(x.grossTotalBrl)}, Economia Mapeada ${formatBrl(x.savingsTotalBrl)}${x.topAction ? ` | Ação: ${x.topAction}` : ''}`
+    )
+    .join('\n');
+
+  const topVolLines = d.topSuppliersByVolume
+    .map(
+      (x, i) =>
+        `${i + 1}. ${x.legalName} (${x.regime} | ${x.uf}) — ${x.analysesCount} NF(s), Volume ${formatBrl(x.grossTotalBrl)}, Economia ${formatBrl(x.savingsTotalBrl)}`
+    )
+    .join('\n');
+
+  const irregLines = r.irregularList
+    .map((x) => `- ${x.legalName} (${x.cnpjFormatted} | ${x.uf}) — Situação RFB: ${x.status}`)
+    .join('\n');
+
+  return [
+    `=== BALANÇO CONSOLIDADO REAL DA BASE COMPLETA DA AMONET (${periodLabel}) ===`,
+    `ATENÇÃO: Use ESTES números oficiais consolidados da base completa (NÃO apenas as últimas mensagens do chat)!`,
+    `• Total de Análises de Fornecedores Externos: ${d.totalAnalysesInPeriod} (além de ${d.intercompanyCount} análises Intercompany/Incorporação segregadas)`,
+    `• Fornecedores Únicos Analisados neste período: ${d.uniqueSuppliersInPeriod}`,
+    `• Volume Bruto Total Analisado: ${formatBrl(s.totalGrossVolumeAnalyzedBrl)}`,
+    `• Poder Total de Economia Mapeado: ${formatBrl(s.totalEstimatedSavingsBrl)} (${s.consultationsWithFinancialImpact} análises com impacto financeiro; redução média ${s.averageSavingsPct}%)`,
+    `• Economia Confirmada: ${formatBrl(s.totalConfirmedSavingsBrl)} (${s.confirmedCount} fechamentos confirmados)`,
+    `• Distribuição das Análises por Regime do Fornecedor: Lucro Real/Presumido=${d.regimeBreakdownInAnalyses.normal} | Simples Nacional=${d.regimeBreakdownInAnalyses.simples} | MEI=${d.regimeBreakdownInAnalyses.mei} | Sem CNPJ/Outros=${d.regimeBreakdownInAnalyses.unknown}`,
+    `• Base Completa de Fornecedores Cadastrados na Amonet: ${r.totalRegistered} fornecedores (Lucro Real/Presumido=${r.regNormal} | Simples=${r.regSimples} | MEI=${r.regMei} | Eficiência Alta=${r.regEffAlta}, Média=${r.regEffMedia}, Baixa=${r.regEffBaixa}, Risco=${r.regEffRisco} | Irregulares RFB=${r.regIrregular}, Atenção RFB=${r.regAtencao})`,
+    ``,
+    `QUEBRA POR ALAVANCA DE ECONOMIA:`,
+    ...Object.values(s.bySavingsType)
+      .filter((v) => v.count > 0)
+      .map((v) => `- ${v.label}: ${v.count} análise(s) | ${formatBrl(v.estimatedSavingsBrl)}`),
+    ``,
+    `TOP FORNECEDORES POR ECONOMIA MAPEADA:`,
+    topSavLines || '(Nenhum valor monetário mapeado ainda)',
+    ``,
+    `TOP FORNECEDORES POR VOLUME ANALISADO:`,
+    topVolLines || '(Nenhum volume monetário registrado)',
+    ...(irregLines ? [``, `FORNECEDORES COM ALERTA DE IRREGULARIDADE RFB:`, irregLines] : []),
+    `=== FIM DO BALANÇO CONSOLIDADO ===`,
+  ].join('\n');
+}
+
+export async function generateFullSupplierPortfolioBalance(options?: {
+  periodDays?: number | null;
+  detailMode?: 'concise' | 'detailed';
+  reprocessInfo?: { isRunning: boolean; processedCount: number; totalQueued: number };
+}): Promise<{
+  data: ReturnType<typeof buildPortfolioSnapshotData>;
+  reportMarkdown: string;
+}> {
+  const periodDays = options?.periodDays === undefined ? null : options.periodDays;
+  const detailMode = options?.detailMode || 'concise';
+  const d = buildPortfolioSnapshotData(periodDays);
+  const s = d.savingsSummary;
+  const r = d.registryStats;
+
+  const periodLabel =
+    periodDays === 1
+      ? 'Hoje (últimas 24h)'
+      : periodDays
+      ? `Últimos ${periodDays} dias`
+      : 'Histórico Completo Consolidado';
+
+  const reprocessBanner = options?.reprocessInfo?.isRunning
+    ? `⏳ _Nota: o reprocessamento das NFs pendentes ainda está finalizando (${options.reprocessInfo.processedCount}/${options.reprocessInfo.totalQueued} concluídas até este instante)._\n\n`
+    : '';
+
+  const leverLines = Object.values(s.bySavingsType)
+    .filter((v) => v.count > 0)
+    .sort((a, b) => b.estimatedSavingsBrl - a.estimatedSavingsBrl)
+    .map(
+      (v) =>
+        `• *${v.label}:* ${v.count} análise(s)${v.estimatedSavingsBrl > 0 ? ` — *${formatBrl(v.estimatedSavingsBrl)}*` : ''}`
+    )
+    .join('\n');
+
+  const topCount = detailMode === 'detailed' ? 12 : 6;
+  const topSupLines = d.topSuppliersBySavings
+    .slice(0, topCount)
+    .map(
+      (x, i) =>
+        `${i + 1}. *${x.legalName}* _(${x.regime} • ${x.uf} • ${x.analysesCount} NF)_\n   💰 *${formatBrl(x.savingsTotalBrl)}*${x.grossTotalBrl > 0 ? ` sobre ${formatBrl(x.grossTotalBrl)}` : ''}${x.topAction ? ` — ${safeTruncate(x.topAction, 95)}` : ''}`
+    )
+    .join('\n');
+
+  const topVolLines =
+    detailMode === 'detailed' && d.topSuppliersByVolume.length > 0
+      ? `\n\n📦 *Top Fornecedores por Volume Analisado:*\n` +
+        d.topSuppliersByVolume
+          .slice(0, 8)
+          .map(
+            (x, i) =>
+              `${i + 1}. *${x.legalName}* _(${x.regime} • ${x.analysesCount} NF)_ — *${formatBrl(x.grossTotalBrl)}*`
+          )
+          .join('\n')
+      : '';
+
+  const irregBlock =
+    r.irregularList.length > 0
+      ? `\n\n🚨 *Alertas de Irregularidade RFB na Base (${r.regIrregular} total):*\n` +
+        r.irregularList
+          .slice(0, detailMode === 'detailed' ? 10 : 4)
+          .map((x) => `• *${x.legalName}* (\`${x.cnpjFormatted}\` • ${x.uf}) — _${x.status}_`)
+          .join('\n')
+      : '';
+
+  const reportMarkdown =
+    `📊 *Balanço Consolidado de Fornecedores — ${config.agentName} (${config.organizationName})*\n` +
+    `🗓️ _Escopo: ${periodLabel} (100% da base, não apenas as últimas mensagens)_\n\n` +
+    reprocessBanner +
+    `📈 *Resumo Executivo Global:*\n` +
+    `• *Análises de Fornecedores:* *${d.totalAnalysesInPeriod}* _(${d.uniqueSuppliersInPeriod} CNPJs distintos${d.intercompanyCount > 0 ? ` + ${d.intercompanyCount} Intercompany segregadas` : ''})_\n` +
+    `• *Volume Bruto Analisado:* *${formatBrl(s.totalGrossVolumeAnalyzedBrl)}*\n` +
+    `• *Poder de Economia Mapeado:* *${formatBrl(s.totalEstimatedSavingsBrl)}* _(${s.consultationsWithFinancialImpact} com impacto direto | média ${s.averageSavingsPct}%)_\n` +
+    (s.totalConfirmedSavingsBrl > 0
+      ? `• *Economia Confirmada:* *${formatBrl(s.totalConfirmedSavingsBrl)}* _(${s.confirmedCount} fechamento(s))_\n`
+      : '') +
+    `• *Análises por Regime:* Lucro Real/Presumido: *${d.regimeBreakdownInAnalyses.normal}* | Simples Nacional: *${d.regimeBreakdownInAnalyses.simples}* | MEI: *${d.regimeBreakdownInAnalyses.mei}*\n\n` +
+    `🏢 *Raio-X da Base Total Cadastrada (${r.totalRegistered} fornecedores):*\n` +
+    `• *Regimes:* Normal: *${r.regNormal}* | Simples: *${r.regSimples}* | MEI: *${r.regMei}*\n` +
+    `• *Eficiência:* Alta: *${r.regEffAlta}* | Média: *${r.regEffMedia}* | Baixa: *${r.regEffBaixa}* | Risco: *${r.regEffRisco}*\n` +
+    `• *Regularidade RFB:* Irregulares: *${r.regIrregular}* | Atenção: *${r.regAtencao}*\n\n` +
+    (leverLines ? `⚖️ *Onde Está a Economia (Alavancas):*\n${leverLines}\n\n` : '') +
+    `🏆 *Top ${Math.min(topCount, d.topSuppliersBySavings.length)} Maiores Oportunidades por Fornecedor:*\n` +
+    (topSupLines || '_Nenhuma economia monetária quantificada ainda neste período._') +
+    topVolLines +
+    irregBlock +
+    `\n\n🔎 _Quer abrir o balanço expandido (Top 12 + maiores volumes + lista de alertas)? Responda *detalhar* ou use \`#balanco completo\` / \`#balanco hoje\`._`;
+
+  return { data: d, reportMarkdown };
 }
 
 function formatBrl(val: number): string {
@@ -658,6 +952,35 @@ ${styleRulesBlock}`;
 
   if (comparableSuppliersBlock) {
     promptParts.push(comparableSuppliersBlock);
+  }
+
+  // Se o usuário estiver fazendo uma pergunta panorâmica/agregada sobre os fornecedores ou análises (sem anexo),
+  // injeta o Balanço Consolidado REAL da base inteira (até 3000 análises + 776 fornecedores), nunca limitando às últimas 10 mensagens!
+  const normAsk = (input.userText || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  const isPortfolioQuestion =
+    (!input.attachments || input.attachments.length === 0) &&
+    (!input.extractedTextFiles || input.extractedTextFiles.length === 0) &&
+    (normAsk.includes('balanco') ||
+      normAsk.includes('resumo') ||
+      normAsk.includes('consolidado') ||
+      normAsk.includes('todos os fornecedores') ||
+      normAsk.includes('todas as analises') ||
+      normAsk.includes('todas as notas') ||
+      normAsk.includes('ranking') ||
+      normAsk.includes('maiores economias') ||
+      normAsk.includes('maiores oportunidades') ||
+      normAsk.includes('quais fornecedores') ||
+      normAsk.includes('quantas notas') ||
+      normAsk.includes('quantas analises') ||
+      normAsk.includes('panorama') ||
+      normAsk.includes('fechamento'));
+
+  if (isPortfolioQuestion) {
+    const wantsTodayOnly = normAsk.includes('hoje') && !normAsk.includes('tudo') && !normAsk.includes('geral');
+    promptParts.push(buildPortfolioSnapshotForPrompt(wantsTodayOnly ? 1 : null));
   }
 
   if (input.includeGroupHistory) {

@@ -11,9 +11,11 @@ import { taxKnowledgeBase } from './taxKnowledgeBase.js';
 import {
   runTaxSupplierAnalysis,
   generateExecutiveSavingsReport,
+  generateFullSupplierPortfolioBalance,
   formatAnalysesHistoryForWhatsApp,
   RawUploadedFile,
 } from './taxAnalysisEngine.js';
+import { taxReprocessService } from './taxReprocessService.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../../services/supplierRegistry.js';
@@ -642,6 +644,42 @@ async function handleGroupCommand(
     return true;
   }
 
+  if (
+    lower === '#balanco' ||
+    lower === '#balanço' ||
+    lower === '#resumo' ||
+    lower.startsWith('#balanco ') ||
+    lower.startsWith('#balanço ') ||
+    lower.startsWith('#resumo ')
+  ) {
+    const arg = lower.replace(/^#(balan[cç]o|resumo)\s*/i, '').trim();
+    const isToday = arg.includes('hoje') || arg === '1';
+    const isDetailed = arg.includes('completo') || arg.includes('detalh');
+    const daysNum = parseInt(arg, 10);
+    const periodDays = isToday ? 1 : !isNaN(daysNum) && daysNum > 1 ? daysNum : null;
+
+    await sendReaction(sock, msg, '📊');
+    const repSt = taxReprocessService.getStatus();
+    const { reportMarkdown } = await generateFullSupplierPortfolioBalance({
+      periodDays,
+      detailMode: isDetailed ? 'detailed' : 'concise',
+      reprocessInfo: {
+        isRunning: repSt.isRunning,
+        processedCount: repSt.processedCount,
+        totalQueued: repSt.totalQueued,
+      },
+    });
+    taxKnowledgeBase.addGroupTurn({ role: 'user', senderName, text });
+    taxKnowledgeBase.addGroupTurn({
+      role: 'amonet',
+      senderName: config.agentName,
+      text: safeTruncate(reportMarkdown, 2200),
+    });
+    await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+    await sendReaction(sock, msg, '✅');
+    return true;
+  }
+
   if (lower === '#economia' || lower.startsWith('#economia ')) {
     const arg = lower.replace(/^#economia\s*/i, '').trim();
     const periodDays =
@@ -789,12 +827,68 @@ export async function processTaxGroupMessage(
     if (handled) return;
   }
 
-  // Detecção em linguagem natural de pedido de resumo do poder de economia (sem anexo)
-  if (!hasSupportedMedia && text.length > 0 && text.length < 180) {
+  // Detecção em linguagem natural de pedido de balanço consolidado ou resumo de economia (sem anexo)
+  if (!hasSupportedMedia && text.length > 0 && text.length < 240) {
     const normLower = text
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
+
+    const asksPortfolioBalance =
+      normLower.includes('balanco') ||
+      (normLower.includes('resumo') &&
+        (normLower.includes('analise') ||
+          normLower.includes('fornecedor') ||
+          normLower.includes('nota') ||
+          normLower.includes('nf') ||
+          normLower.includes('geral') ||
+          normLower.includes('tudo') ||
+          normLower.includes('hoje') ||
+          normLower.includes('dia') ||
+          normLower.includes('grupo') ||
+          normLower.includes('consolidado'))) ||
+      (normLower.includes('consolidado') &&
+        (normLower.includes('analise') || normLower.includes('fornecedor') || normLower.includes('nota') || normLower.includes('nf'))) ||
+      normLower.includes('panorama geral') ||
+      normLower.includes('fechamento das analises') ||
+      normLower.includes('visao geral dos fornecedores');
+
+    if (asksPortfolioBalance) {
+      const daysMatch = normLower.match(/(\d{1,3})\s*dias?/);
+      const isToday =
+        (normLower.includes('hoje') || normLower.includes('do dia')) &&
+        !normLower.includes('tudo') &&
+        !normLower.includes('geral') &&
+        !normLower.includes('total') &&
+        !normLower.includes('historico');
+      const isDetailed =
+        normLower.includes('completo') ||
+        normLower.includes('detalh') ||
+        normLower.includes('aprofund');
+      const periodDays = isToday ? 1 : daysMatch ? parseInt(daysMatch[1], 10) : null;
+
+      await sendReaction(sock, msg, '📊');
+      const repSt = taxReprocessService.getStatus();
+      const { reportMarkdown } = await generateFullSupplierPortfolioBalance({
+        periodDays,
+        detailMode: isDetailed ? 'detailed' : 'concise',
+        reprocessInfo: {
+          isRunning: repSt.isRunning,
+          processedCount: repSt.processedCount,
+          totalQueued: repSt.totalQueued,
+        },
+      });
+      taxKnowledgeBase.addGroupTurn({ role: 'user', senderName, text });
+      taxKnowledgeBase.addGroupTurn({
+        role: 'amonet',
+        senderName: config.agentName,
+        text: safeTruncate(reportMarkdown, 2200),
+      });
+      await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+      return;
+    }
+
     const asksSavings =
       normLower.includes('poder de economia') ||
       normLower.includes('resumo de economia') ||
