@@ -1254,11 +1254,22 @@ ${
     try {
       const detailMode = req.body?.detailMode === 'detailed' ? 'detailed' : 'concise';
       const notifyGroup = Boolean(req.body?.notifyGroup);
+      const proactiveIntro = typeof req.body?.proactiveIntro === 'string' ? req.body.proactiveIntro.trim() : '';
       const out = generateJan2027ServicesOpexReport(detailMode);
+      const finalMessage = proactiveIntro ? `${proactiveIntro}\n\n${out.reportMarkdown}` : out.reportMarkdown;
       let sentToGroup = false;
       if (notifyGroup) {
         const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
-        if (groupJid) sentToGroup = await sendWhatsAppText(groupJid, out.reportMarkdown);
+        if (groupJid) {
+          sentToGroup = await sendWhatsAppText(groupJid, finalMessage);
+          if (sentToGroup) {
+            taxKnowledgeBase.addGroupTurn({
+              role: 'amonet',
+              senderName: config.agentName,
+              text: finalMessage.slice(0, 2200),
+            });
+          }
+        }
       }
       res.json({ success: true, sentToGroup, ...out });
     } catch (err: any) {
