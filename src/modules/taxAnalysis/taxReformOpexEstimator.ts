@@ -317,13 +317,21 @@ export function computeJan2027ServicesOpexEstimate(): Jan2027OpexEstimateResult 
     );
     const isMei = entry.meiOptant === true || regimeStr.includes('mei');
     const isSimples = !isMei && (entry.simplesOptant === true || regimeStr.includes('simples'));
+    const isPresumidoExplicit =
+      !isMei &&
+      !isSimples &&
+      regimeStr.includes('presumido') &&
+      !regimeStr.includes('lucro real ou presumido') &&
+      !regimeStr.includes('real');
     const isReal =
       !isMei &&
       !isSimples &&
-      (regimeStr.includes('lucro real') ||
-        entry.annualSpend2026Brl >= 1_500_000 ||
-        normalizeText(entry.rfbLegalName || entry.erpName).includes(' s.a') ||
-        normalizeText(entry.rfbLegalName || entry.erpName).includes(' s/a'));
+      !isPresumidoExplicit &&
+      (regimeStr.includes('lucro real') && !regimeStr.includes('ou presumido')
+        ? true
+        : normalizeText(entry.rfbLegalName || entry.erpName).includes(' s.a') ||
+          normalizeText(entry.rfbLegalName || entry.erpName).includes(' s/a') ||
+          entry.annualSpend2026Brl >= 4_000_000);
 
     let bucket: ServiceTaxBucketKey;
     if (entry.entityCategory === 'fornecedor_pf_informal') {
