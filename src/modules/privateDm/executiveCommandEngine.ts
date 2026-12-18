@@ -13,7 +13,10 @@ import { taxKnowledgeBase } from '../taxAnalysis/taxKnowledgeBase.js';
 import {
   runTaxSupplierAnalysis,
   generateExecutiveSavingsReport,
+  generateFullSupplierPortfolioBalance,
 } from '../taxAnalysis/taxAnalysisEngine.js';
+import { generateJan2027ServicesOpexReport } from '../taxAnalysis/taxReformOpexEstimator.js';
+import { taxReprocessService } from '../taxAnalysis/taxReprocessService.js';
 import { runTaxLegislationRadar } from '../taxAnalysis/taxLegislationRadar.js';
 import {
   resolveTaxAnalysisGroupJid,
@@ -45,6 +48,8 @@ export interface PlannedExecutiveAction {
     | 'add_group_rule'
     | 'run_radar'
     | 'send_savings_report'
+    | 'send_portfolio_balance'
+    | 'send_reform_opex_2027'
     | 'lookup_cnpj'
     | 'explain_supplier_sentinel'
     | 'send_group_manual'
@@ -208,12 +213,14 @@ AÇÕES EXECUTÁVEIS SUPORTADAS (JSON):
 4. {"type": "add_group_rule", "targetGroup": "tax"|"labor", "ruleTitle": "título curto", "ruleContent": "regra/diretriz completa", "announceInGroup": true|false}
 5. {"type": "run_radar", "radarScope": "tax"|"labor"|"tenders_regional"|"tenders_statewide", "postToGroup": true|false}
 6. {"type": "send_savings_report", "targetGroup": "tax"|"labor", "periodDays": 30|null, "postToGroup": true|false}
-7. {"type": "lookup_cnpj", "cnpj": "somente digitos ou formatado", "postToGroup": true|false}
-8. {"type": "explain_supplier_sentinel", "cnpj": "CNPJ", "supplyDescription": "descrição do que fornece", "postToGroup": true|false}
-9. {"type": "send_group_manual", "targetGroup": "tax"|"labor"}
-10. {"type": "clear_group_memory", "targetGroup": "tax"|"labor"}
-11. {"type": "toggle_module", "moduleId": "<id do modulo>", "enabled": true|false}
-12. {"type": "list_groups"}
+7. {"type": "send_portfolio_balance", "periodDays": null|1|30, "postToGroup": true|false} (use para balanço/quantidade/classificação de TODOS os fornecedores catalogados e indicadores tributários!)
+8. {"type": "send_reform_opex_2027", "postToGroup": true|false} (use para projeção de repasse de fornecedores de serviços e elevação do OPEX em Janeiro/2027 pela Reforma Tributária!)
+9. {"type": "lookup_cnpj", "cnpj": "somente digitos ou formatado", "postToGroup": true|false}
+10. {"type": "explain_supplier_sentinel", "cnpj": "CNPJ", "supplyDescription": "descrição do que fornece", "postToGroup": true|false}
+11. {"type": "send_group_manual", "targetGroup": "tax"|"labor"}
+12. {"type": "clear_group_memory", "targetGroup": "tax"|"labor"}
+13. {"type": "toggle_module", "moduleId": "<id do modulo>", "enabled": true|false}
+14. {"type": "list_groups"}
 
 REGRAS CRÍTICAS DE DECISÃO:
 - Retorne "isOrder": true APENAS quando ${params.entry.name} estiver claramente MANDANDO/PEDINDO para a Amonet AGIR/EXECUTAR algo (ex: "mande/envie/avise/publique no grupo...", "cadastre uma regra...", "rode o radar...", "pause/ative o módulo...", "faça a análise X e poste no grupo...", "limpe a memória do grupo...", "liste os grupos...", "consulte o CNPJ X e mande no grupo...").
@@ -493,6 +500,65 @@ Responda EXCLUSIVAMENTE em JSON válido:
             posted
               ? `✅ *Resumo de Economia publicado em "${target.label}"!*\n\n${safeTruncate(report, 1200)}`
               : report
+          );
+          break;
+        }
+
+        case 'send_portfolio_balance': {
+          const days =
+            action.periodDays === null || action.periodDays === undefined
+              ? null
+              : Number(action.periodDays);
+          const repSt = taxReprocessService.getStatus();
+          const { reportMarkdown } = await generateFullSupplierPortfolioBalance({
+            periodDays: days,
+            detailMode: 'detailed',
+            reprocessInfo: {
+              isRunning: repSt.isRunning,
+              processedCount: repSt.processedCount,
+              totalQueued: repSt.totalQueued,
+            },
+          });
+          const target = await resolveTargetGroup(params.sock, 'tax');
+          let posted = false;
+          if (action.postToGroup !== false && target.jid) {
+            posted = await sendWhatsAppText(target.jid, reportMarkdown, { sock: params.sock });
+          }
+          actionsExecuted.push({
+            type: action.type,
+            target: target.label,
+            success: true,
+            summary: posted
+              ? `Balanço Consolidado completo publicado em "${target.label}".`
+              : 'Balanço Consolidado completo gerado para o Comandante.',
+          });
+          receiptBlocks.push(
+            posted
+              ? `✅ *Balanço Consolidado publicado em "${target.label}"!*\n\n${safeTruncate(reportMarkdown, 1400)}`
+              : reportMarkdown
+          );
+          break;
+        }
+
+        case 'send_reform_opex_2027': {
+          const { reportMarkdown } = generateJan2027ServicesOpexReport('detailed');
+          const target = await resolveTargetGroup(params.sock, 'tax');
+          let posted = false;
+          if (action.postToGroup !== false && target.jid) {
+            posted = await sendWhatsAppText(target.jid, reportMarkdown, { sock: params.sock });
+          }
+          actionsExecuted.push({
+            type: action.type,
+            target: target.label,
+            success: true,
+            summary: posted
+              ? `Projeção Reforma Tributária Jan/2027 (OPEX Serviços) publicada em "${target.label}".`
+              : 'Projeção Reforma Tributária Jan/2027 gerada para o Comandante.',
+          });
+          receiptBlocks.push(
+            posted
+              ? `✅ *Projeção Reforma Tributária Jan/2027 publicada em "${target.label}"!*\n\n${safeTruncate(reportMarkdown, 1400)}`
+              : reportMarkdown
           );
           break;
         }

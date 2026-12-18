@@ -15,6 +15,7 @@ import {
   formatAnalysesHistoryForWhatsApp,
   RawUploadedFile,
 } from './taxAnalysisEngine.js';
+import { generateJan2027ServicesOpexReport } from './taxReformOpexEstimator.js';
 import { taxReprocessService } from './taxReprocessService.js';
 import { runTaxLegislationRadar, getTaxRadarConfig } from './taxLegislationRadar.js';
 import { supplierTaxLookup } from '../../services/supplierTaxLookup.js';
@@ -118,7 +119,10 @@ export function buildGroupManualText(): string {
     `2️⃣ Eu respondo de forma *curta e prática*: faço o *check-up RFB* do fornecedor, calculo créditos/impostos (PIS/COFINS, ICMS/DIFAL, Retenções e CBS/IBS) e indico se vale negociar desconto, adequar a NF ou trocar de fornecedor.\n` +
     `3️⃣ Quer ver a memória de cálculo completa e a base legal? Basta responder *"detalhar"* (ou \`#detalhar\`).\n` +
     `4️⃣ Todos os arquivos enviados e pareceres gerados são *arquivados automaticamente no Google Drive*.\n\n` +
-    `🛠️ *Atalhos úteis (opcionais):*\n` +
+    `🛠️ *Atalhos úteis (todos os relatórios e indicadores disponíveis para o grupo):*\n` +
+    `• *#balanco [completo|hoje]* — Balanço consolidado de 100% dos fornecedores catalogados e análises\n` +
+    `• *#reforma2027 [completo]* — Estimativa de repasse de serviços & elevação de OPEX em Jan/2027\n` +
+    `• *#irregulares* — Lista fornecedores inaptos/baixados na RFB\n` +
     `• *#regularidade <CNPJ>* — Check-up cadastral RFB + regime (Simples/Real/Presumido)\n` +
     `• *#contexto <CNPJ> <descrição>* — Me explica o que compramos desse fornecedor\n` +
     `• *#fornecedores [busca]* — Consulta fornecedores cadastrados e eficiência\n` +
@@ -645,14 +649,73 @@ async function handleGroupCommand(
   }
 
   if (
+    lower === '#reforma2027' ||
+    lower === '#opex2027' ||
+    lower === '#repasse' ||
+    lower === '#janeiro2027' ||
+    lower.startsWith('#reforma2027 ') ||
+    lower.startsWith('#opex2027 ') ||
+    lower.startsWith('#repasse ')
+  ) {
+    const isDetailed = lower.includes('completo') || lower.includes('detalh');
+    await sendReaction(sock, msg, '🔮');
+    const { reportMarkdown } = generateJan2027ServicesOpexReport(isDetailed ? 'detailed' : 'concise');
+    taxKnowledgeBase.addGroupTurn({ role: 'user', senderName, text });
+    taxKnowledgeBase.addGroupTurn({
+      role: 'amonet',
+      senderName: config.agentName,
+      text: safeTruncate(reportMarkdown, 2200),
+    });
+    await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+    await sendReaction(sock, msg, '✅');
+    return true;
+  }
+
+  if (lower === '#irregulares' || lower === '#inaptos') {
+    const irreg = supplierRegistry
+      .listSuppliers()
+      .filter((s) => s.regularityLevel === 'IRREGULAR');
+    if (irreg.length === 0) {
+      await sendWhatsAppText(
+        groupJid,
+        `✅ *Regularidade RFB:* Nenhum fornecedor irregular/inapto/baixado encontrado na base atual.`,
+        { quoted: msg, sock }
+      );
+      return true;
+    }
+    const lines = irreg
+      .slice(0, 30)
+      .map(
+        (s, i) =>
+          `${i + 1}. *${s.legalName}* (\`${s.cnpjFormatted}\` • ${s.uf}) — _${s.registrationStatus || 'IRREGULAR'}_${
+            s.annualSpend2026Brl
+              ? ` | Gasto 2026: R$ ${s.annualSpend2026Brl.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`
+              : ''
+          }`
+      )
+      .join('\n');
+    await sendWhatsAppText(
+      groupJid,
+      `🚨 *Fornecedores Irregulares / Inaptos / Baixados na RFB (${irreg.length} total):*\n\n${lines}` +
+        `\n\n⚠️ _Ação imediata: bloquear novos pagamentos/emissões até regularização cadastral para evitar glosa de créditos e passivo fiscal._`,
+      { quoted: msg, sock }
+    );
+    return true;
+  }
+
+  if (
     lower === '#balanco' ||
     lower === '#balanço' ||
     lower === '#resumo' ||
+    lower === '#indicadores' ||
+    lower === '#relatorios' ||
+    lower === '#relatórios' ||
     lower.startsWith('#balanco ') ||
     lower.startsWith('#balanço ') ||
-    lower.startsWith('#resumo ')
+    lower.startsWith('#resumo ') ||
+    lower.startsWith('#indicadores ')
   ) {
-    const arg = lower.replace(/^#(balan[cç]o|resumo)\s*/i, '').trim();
+    const arg = lower.replace(/^#(balan[cç]o|resumo|indicadores|relat[oó]rios)\s*/i, '').trim();
     const isToday = arg.includes('hoje') || arg === '1';
     const isDetailed = arg.includes('completo') || arg.includes('detalh');
     const daysNum = parseInt(arg, 10);
@@ -827,15 +890,59 @@ export async function processTaxGroupMessage(
     if (handled) return;
   }
 
-  // Detecção em linguagem natural de pedido de balanço consolidado ou resumo de economia (sem anexo)
-  if (!hasSupportedMedia && text.length > 0 && text.length < 240) {
+  // Detecção em linguagem natural de relatórios, projeção Reforma 2027 (OPEX/repasse serviços), balanço ou economia (sem anexo)
+  if (!hasSupportedMedia && text.length > 0 && text.length < 480) {
     const normLower = text
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '');
 
+    // 1. Projeção de Repasse de Serviços & Elevação do Custo Operacional (OPEX) em Janeiro/2027 (Reforma Tributária)
+    const asksJan2027Opex =
+      (normLower.includes('reforma') || normLower.includes('2027') || normLower.includes('janeiro') || normLower.includes('cbs')) &&
+      (normLower.includes('repasse') ||
+        normLower.includes('repassar') ||
+        normLower.includes('custo operacional') ||
+        normLower.includes('opex') ||
+        normLower.includes('elevacao') ||
+        normLower.includes('aumento no custo') ||
+        normLower.includes('impacto no custo') ||
+        normLower.includes('estimar') ||
+        normLower.includes('estime'));
+
+    if (asksJan2027Opex) {
+      const isDetailed =
+        normLower.includes('completo') ||
+        normLower.includes('detalh') ||
+        text.length > 140;
+      await sendReaction(sock, msg, '🔮');
+      const { reportMarkdown } = generateJan2027ServicesOpexReport(isDetailed ? 'detailed' : 'concise');
+      taxKnowledgeBase.addGroupTurn({ role: 'user', senderName, text });
+      taxKnowledgeBase.addGroupTurn({
+        role: 'amonet',
+        senderName: config.agentName,
+        text: safeTruncate(reportMarkdown, 2200),
+      });
+      await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+      return;
+    }
+
+    // 2. Fornecedores irregulares / inaptos
+    if (
+      (normLower.includes('lista') || normLower.includes('quais') || normLower.includes('relatorio')) &&
+      (normLower.includes('inapto') || normLower.includes('irregular') || normLower.includes('baixad'))
+    ) {
+      const handled = await handleGroupCommand(sock, msg, groupJid, '#irregulares', senderName);
+      if (handled) return;
+    }
+
+    // 3. Balanço Consolidado, Indicadores & Quantidade/Classificação de Fornecedores Catalogados
     const asksPortfolioBalance =
       normLower.includes('balanco') ||
+      normLower.includes('indicadores') ||
+      (normLower.includes('fornecedores catalogados') &&
+        (normLower.includes('quantidade') || normLower.includes('classificac') || normLower.includes('todos') || normLower.includes('resumo'))) ||
       (normLower.includes('resumo') &&
         (normLower.includes('analise') ||
           normLower.includes('fornecedor') ||
@@ -950,6 +1057,30 @@ export async function processTaxGroupMessage(
 
     let effectiveUserText = text;
     if (wantsDetailedMode && !hasSupportedMedia && text.length < 80) {
+      const lastTurns = taxKnowledgeBase.getGroupMemory().slice(-2);
+      const lastBotMsg = [...lastTurns].reverse().find((t) => t.role === 'amonet')?.text || '';
+      if (lastBotMsg.includes('Projeção Reforma Tributária (Janeiro/2027)')) {
+        const { reportMarkdown } = generateJan2027ServicesOpexReport('detailed');
+        await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+        await sendReaction(sock, msg, '✅');
+        return;
+      }
+      if (lastBotMsg.includes('Balanço Consolidado de Fornecedores')) {
+        const repSt = taxReprocessService.getStatus();
+        const { reportMarkdown } = await generateFullSupplierPortfolioBalance({
+          periodDays: null,
+          detailMode: 'detailed',
+          reprocessInfo: {
+            isRunning: repSt.isRunning,
+            processedCount: repSt.processedCount,
+            totalQueued: repSt.totalQueued,
+          },
+        });
+        await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+        await sendReaction(sock, msg, '✅');
+        return;
+      }
+
       const lastAnalysis = taxKnowledgeBase.listAnalyses(1)[0];
       effectiveUserText =
         `O usuário pediu DETALHAMENTO COMPLETO da última análise ("${text}"). ` +

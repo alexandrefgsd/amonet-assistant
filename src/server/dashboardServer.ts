@@ -37,6 +37,7 @@ import {
   buildGroupManualText,
 } from '../modules/taxAnalysis/taxGroupHandler.js';
 import { taxReprocessService } from '../modules/taxAnalysis/taxReprocessService.js';
+import { generateJan2027ServicesOpexReport } from '../modules/taxAnalysis/taxReformOpexEstimator.js';
 import { supplierTaxLookup } from '../services/supplierTaxLookup.js';
 import { supplierRegistry } from '../services/supplierRegistry.js';
 import { supplierSentinelService } from '../services/supplierSentinelService.js';
@@ -1238,6 +1239,22 @@ ${
           totalQueued: repSt.totalQueued,
         },
       });
+      let sentToGroup = false;
+      if (notifyGroup) {
+        const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');
+        if (groupJid) sentToGroup = await sendWhatsAppText(groupJid, out.reportMarkdown);
+      }
+      res.json({ success: true, sentToGroup, ...out });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
+  });
+
+  app.post('/api/tax/reform-opex-2027', async (req, res) => {
+    try {
+      const detailMode = req.body?.detailMode === 'detailed' ? 'detailed' : 'concise';
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const out = generateJan2027ServicesOpexReport(detailMode);
       let sentToGroup = false;
       if (notifyGroup) {
         const groupJid = moduleManager.getResolvedGroupJid('tax-supplier-analysis');

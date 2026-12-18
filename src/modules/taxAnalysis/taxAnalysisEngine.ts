@@ -11,9 +11,11 @@ import {
   SupplierTaxProfile,
 } from '../../services/supplierTaxLookup.js';
 import { supplierRegistry, RegisteredSupplier } from '../../services/supplierRegistry.js';
+import { supplierSentinelService } from '../../services/supplierSentinelService.js';
 import { intercompanyManager } from '../../services/intercompanyManager.js';
 import { googleDriveService, ArchivedTaxFileRecord } from '../../services/googleDriveService.js';
 import { sseManager } from '../../server/sseManager.js';
+import { buildJan2027OpexSnapshotForPrompt } from './taxReformOpexEstimator.js';
 import {
   taxKnowledgeBase,
   TaxAnalysisRecord,
@@ -470,9 +472,22 @@ export function buildPortfolioSnapshotForPrompt(periodDays: number | null = null
     .map((x) => `- ${x.legalName} (${x.cnpjFormatted} | ${x.uf}) — Situação RFB: ${x.status}`)
     .join('\n');
 
+  const sentinelOv: any = supplierSentinelService.getOverview();
+  const sentinelBlock = sentinelOv?.hasDataset
+    ? [
+        ``,
+        `INDICADORES COMPLETOS DO SENTINELA 2027 (BASE ANUAL 2026 — 100% AUDITADA NA RFB):`,
+        `• PJs Comerciais Auditados na RFB: ${sentinelOv.progress.auditedCount}/${sentinelOv.progress.totalCommercialPjs} (${sentinelOv.progress.percentComplete}%) | Volume Comercial Total 2026: ${formatBrl(sentinelOv.kpis.totalSpendCommercialBrl)}`,
+        `• PJs Regime Normal MG: ${sentinelOv.kpis.normalMgPjCount} (${formatBrl(sentinelOv.kpis.normalMgPjSpendBrl)}) | Normal Fora de MG: ${sentinelOv.kpis.normalOutMgPjCount} (${formatBrl(sentinelOv.kpis.normalOutMgPjSpendBrl)})`,
+        `• PJs Simples Nacional: ${sentinelOv.kpis.simplesPjCount} (${formatBrl(sentinelOv.kpis.simplesPjSpendBrl)}) | MEIs: ${sentinelOv.kpis.meiPjCount} (${formatBrl(sentinelOv.kpis.meiSpendBrl)}, ${sentinelOv.kpis.meiOverLimitCount} acima do teto R$ 81k)`,
+        `• Pessoas Físicas / Informais: ${sentinelOv.kpis.pfInformalCount} (${formatBrl(sentinelOv.kpis.pfInformalSpendBrl)}) | Inaptos/Baixados RFB: ${sentinelOv.kpis.irregularPjCount} (${formatBrl(sentinelOv.kpis.irregularPjSpendBrl)})`,
+        `• Pendências ERP: ${sentinelOv.kpis.erpIssuesCount} | Potencial Total de Otimização 2027 (Força-Tarefa): ${formatBrl(sentinelOv.kpis.totalEstimatedOpportunity2027Brl)}`,
+      ]
+    : [];
+
   return [
     `=== BALANÇO CONSOLIDADO REAL DA BASE COMPLETA DA AMONET (${periodLabel}) ===`,
-    `ATENÇÃO: Use ESTES números oficiais consolidados da base completa (NÃO apenas as últimas mensagens do chat)!`,
+    `ATENÇÃO: Use ESTES números oficiais consolidados da base completa (NÃO apenas as últimas mensagens do chat e NUNCA diga que só vê 6 fornecedores)!`,
     `• Total de Análises de Fornecedores Externos: ${d.totalAnalysesInPeriod} (além de ${d.intercompanyCount} análises Intercompany/Incorporação segregadas)`,
     `• Fornecedores Únicos Analisados neste período: ${d.uniqueSuppliersInPeriod}`,
     `• Volume Bruto Total Analisado: ${formatBrl(s.totalGrossVolumeAnalyzedBrl)}`,
@@ -480,6 +495,7 @@ export function buildPortfolioSnapshotForPrompt(periodDays: number | null = null
     `• Economia Confirmada: ${formatBrl(s.totalConfirmedSavingsBrl)} (${s.confirmedCount} fechamentos confirmados)`,
     `• Distribuição das Análises por Regime do Fornecedor: Lucro Real/Presumido=${d.regimeBreakdownInAnalyses.normal} | Simples Nacional=${d.regimeBreakdownInAnalyses.simples} | MEI=${d.regimeBreakdownInAnalyses.mei} | Sem CNPJ/Outros=${d.regimeBreakdownInAnalyses.unknown}`,
     `• Base Completa de Fornecedores Cadastrados na Amonet: ${r.totalRegistered} fornecedores (Lucro Real/Presumido=${r.regNormal} | Simples=${r.regSimples} | MEI=${r.regMei} | Eficiência Alta=${r.regEffAlta}, Média=${r.regEffMedia}, Baixa=${r.regEffBaixa}, Risco=${r.regEffRisco} | Irregulares RFB=${r.regIrregular}, Atenção RFB=${r.regAtencao})`,
+    ...sentinelBlock,
     ``,
     `QUEBRA POR ALAVANCA DE ECONOMIA:`,
     ...Object.values(s.bySavingsType)
@@ -560,6 +576,13 @@ export async function generateFullSupplierPortfolioBalance(options?: {
           .join('\n')
       : '';
 
+  const sentinelOv: any = supplierSentinelService.getOverview();
+  const sentinelSummaryLines = sentinelOv?.hasDataset
+    ? `\n\n🛡️ *Sentinela 2027 (Base Anual 2026 — ${sentinelOv.progress.auditedCount}/${sentinelOv.progress.totalCommercialPjs} PJs auditados):*\n` +
+      `• *Gasto Comercial 2026:* *${formatBrl(sentinelOv.kpis.totalSpendCommercialBrl)}* _(${sentinelOv.kpis.pjCount} PJs + ${sentinelOv.kpis.pfInformalCount} PFs/Informais)_\n` +
+      `• *Potencial Otimização 2027 (Força-Tarefa):* *${formatBrl(sentinelOv.kpis.totalEstimatedOpportunity2027Brl)}*`
+    : '';
+
   const reportMarkdown =
     `📊 *Balanço Consolidado de Fornecedores — ${config.agentName} (${config.organizationName})*\n` +
     `🗓️ _Escopo: ${periodLabel} (100% da base, não apenas as últimas mensagens)_\n\n` +
@@ -575,13 +598,15 @@ export async function generateFullSupplierPortfolioBalance(options?: {
     `🏢 *Raio-X da Base Total Cadastrada (${r.totalRegistered} fornecedores):*\n` +
     `• *Regimes:* Normal: *${r.regNormal}* | Simples: *${r.regSimples}* | MEI: *${r.regMei}*\n` +
     `• *Eficiência:* Alta: *${r.regEffAlta}* | Média: *${r.regEffMedia}* | Baixa: *${r.regEffBaixa}* | Risco: *${r.regEffRisco}*\n` +
-    `• *Regularidade RFB:* Irregulares: *${r.regIrregular}* | Atenção: *${r.regAtencao}*\n\n` +
+    `• *Regularidade RFB:* Irregulares: *${r.regIrregular}* | Atenção: *${r.regAtencao}*` +
+    sentinelSummaryLines +
+    `\n\n` +
     (leverLines ? `⚖️ *Onde Está a Economia (Alavancas):*\n${leverLines}\n\n` : '') +
     `🏆 *Top ${Math.min(topCount, d.topSuppliersBySavings.length)} Maiores Oportunidades por Fornecedor:*\n` +
     (topSupLines || '_Nenhuma economia monetária quantificada ainda neste período._') +
     topVolLines +
     irregBlock +
-    `\n\n🔎 _Quer abrir o balanço expandido (Top 12 + maiores volumes + lista de alertas)? Responda *detalhar* ou use \`#balanco completo\` / \`#balanco hoje\`._`;
+    `\n\n🔎 _Quer abrir o balanço expandido (Top 12 + maiores volumes + lista de alertas)? Responda *detalhar* ou use \`#balanco completo\` / \`#reforma2027\`._`;
 
   return { data: d, reportMarkdown };
 }
@@ -942,6 +967,9 @@ ${internalRulesContext}
 5. **Comparativo & Aviso Proativo de Oportunidade na Base:**
    - Quando houver 2+ cotações ou fornecedor mais eficiente já cadastrado na Base da BrSuper (listado abaixo), destaque objetivamente:
      "💡 *Oportunidade:* Prefira *[Nome / UF / Regime]* por *[R$ X]* (ou até *[R$ Y]*) — reduz o custo efetivo em *[R$ Z / W%]*."
+6. **ACESSO COMPLETO A TODOS OS RELATÓRIOS E INDICADORES PARA TODOS OS INTEGRANTES DO GRUPO:**
+   - Você possui acesso integral e autorizado à base completa de fornecedores catalogados (Sentinela 2027, Cadastro de Fornecedores, Histórico Completo de Análises e Projeção de Repasse/OPEX da Reforma Tributária 2027), cujos números consolidados são injetados diretamente no seu contexto.
+   - **NUNCA** diga ao usuário que "só vê 6 fornecedores", que "a janela de integração está limitada" ou que "só está disponível no painel web". Sempre responda com os números reais completos da base consolidada!
 ${styleRulesBlock}`;
 
   const promptParts: string[] = [];
@@ -954,33 +982,35 @@ ${styleRulesBlock}`;
     promptParts.push(comparableSuppliersBlock);
   }
 
-  // Se o usuário estiver fazendo uma pergunta panorâmica/agregada sobre os fornecedores ou análises (sem anexo),
-  // injeta o Balanço Consolidado REAL da base inteira (até 3000 análises + 776 fornecedores), nunca limitando às últimas 10 mensagens!
-  const normAsk = (input.userText || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  const isPortfolioQuestion =
+  // Para QUALQUER mensagem textual sem anexo no grupo/painel, injeta automaticamente o Raio-X Consolidado REAL da base inteira
+  // (Sentinela 2027 + Cadastro de 776+ fornecedores + Histórico de Análises) para que a Amonet NUNCA diga que só vê 6 fornecedores!
+  const hasNoAttachments =
     (!input.attachments || input.attachments.length === 0) &&
-    (!input.extractedTextFiles || input.extractedTextFiles.length === 0) &&
-    (normAsk.includes('balanco') ||
-      normAsk.includes('resumo') ||
-      normAsk.includes('consolidado') ||
-      normAsk.includes('todos os fornecedores') ||
-      normAsk.includes('todas as analises') ||
-      normAsk.includes('todas as notas') ||
-      normAsk.includes('ranking') ||
-      normAsk.includes('maiores economias') ||
-      normAsk.includes('maiores oportunidades') ||
-      normAsk.includes('quais fornecedores') ||
-      normAsk.includes('quantas notas') ||
-      normAsk.includes('quantas analises') ||
-      normAsk.includes('panorama') ||
-      normAsk.includes('fechamento'));
+    (!input.extractedTextFiles || input.extractedTextFiles.length === 0);
 
-  if (isPortfolioQuestion) {
+  if (hasNoAttachments) {
+    const normAsk = (input.userText || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
     const wantsTodayOnly = normAsk.includes('hoje') && !normAsk.includes('tudo') && !normAsk.includes('geral');
     promptParts.push(buildPortfolioSnapshotForPrompt(wantsTodayOnly ? 1 : null));
+
+    const mentionsReformOrOpex =
+      normAsk.includes('reforma') ||
+      normAsk.includes('2027') ||
+      normAsk.includes('janeiro') ||
+      normAsk.includes('repasse') ||
+      normAsk.includes('custo operacional') ||
+      normAsk.includes('opex') ||
+      normAsk.includes('elevacao') ||
+      normAsk.includes('aumento') ||
+      normAsk.includes('cbs') ||
+      normAsk.includes('ibs') ||
+      normAsk.includes('servicos');
+    if (mentionsReformOrOpex) {
+      promptParts.push(buildJan2027OpexSnapshotForPrompt());
+    }
   }
 
   if (input.includeGroupHistory) {
