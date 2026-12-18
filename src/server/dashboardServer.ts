@@ -71,6 +71,7 @@ import {
   resolveLaborGroupJid,
   buildLaborGroupManualText,
 } from '../modules/laborEfficiency/laborGroupHandler.js';
+import { generateLaborPayrollImpactReport } from '../modules/laborEfficiency/laborPayrollImpactEstimator.js';
 import { dmWhitelistManager } from '../services/dmWhitelistManager.js';
 import { failedQueueService } from '../services/failedQueueService.js';
 import { MultimodalAttachment } from '../ai/geminiClient.js';
@@ -1548,6 +1549,36 @@ ${
   app.post('/api/labor/memory/clear', (_req, res) => {
     laborKnowledgeBase.clearGroupMemory();
     res.json({ success: true });
+  });
+
+  app.post('/api/labor/payroll-impact', async (req, res) => {
+    try {
+      const detailMode = req.body?.detailMode === 'detailed' ? 'detailed' : 'concise';
+      const notifyGroup = Boolean(req.body?.notifyGroup);
+      const proactiveIntro =
+        typeof req.body?.proactiveIntro === 'string' ? req.body.proactiveIntro.trim() : '';
+      const out = generateLaborPayrollImpactReport(detailMode);
+      const finalMessage = proactiveIntro
+        ? `${proactiveIntro}\n\n${out.reportMarkdown}`
+        : out.reportMarkdown;
+
+      let sentToGroup = false;
+      if (notifyGroup) {
+        const sock = getActiveSocket();
+        const groupJid =
+          moduleManager.getResolvedGroupJid('labor-efficiency') ||
+          (sock ? await resolveLaborGroupJid(sock) : null);
+        if (groupJid && sock) {
+          sentToGroup = await sendWhatsAppText(groupJid, finalMessage, { sock });
+          if (sentToGroup) {
+            laborKnowledgeBase.appendGroupMemory('assistant', config.agentName, finalMessage);
+          }
+        }
+      }
+      res.json({ success: true, sentToGroup, ...out });
+    } catch (err: any) {
+      res.status(500).json({ success: false, error: err?.message || String(err) });
+    }
   });
 
   app.post('/api/labor/reprocess-message', async (req, res) => {

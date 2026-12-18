@@ -17,6 +17,7 @@ import {
   LaborRawUploadedFile,
 } from './laborAnalysisEngine.js';
 import { runLaborLegislationRadar, getLaborRadarConfig } from './laborLegislationRadar.js';
+import { generateLaborPayrollImpactReport } from './laborPayrollImpactEstimator.js';
 
 interface LaborGroupState {
   welcomeSent: boolean;
@@ -104,6 +105,7 @@ export function buildLaborGroupManualText(): string {
     `3️⃣ Quer a memória de cálculo completa, minuta ou jurisprudência? Responda *"detalhar"* (ou \`#detalhar\`).\n` +
     `4️⃣ Todos os arquivos e pareceres são arquivados automaticamente em uma pasta *isolada* no Google Drive.\n\n` +
     `🛠️ *Atalhos úteis:*\n` +
+    `• *#impacto [completo]* — Estudo de impacto das alterações trabalhistas (42h/5x2, NR-1, 2027) no custo efetivo da folha\n` +
     `• *#economia* — Resumo da economia trabalhista mapeada\n` +
     `• *#radar* — Atualiza a base legal trabalhista (MTE, STF, TST, RFB) agora\n` +
     `• *#regra <texto>* — Cadastra uma diretriz/CCT interna da BrSuper\n` +
@@ -337,6 +339,24 @@ async function handleLaborCommand(
     return true;
   }
 
+  if (
+    lower === '#impacto' ||
+    lower === '#folha' ||
+    lower === '#alteracoes' ||
+    lower === '#alterações' ||
+    lower.startsWith('#impacto ') ||
+    lower.startsWith('#folha ')
+  ) {
+    const isDetailed = lower.includes('completo') || lower.includes('detalh');
+    await sendReaction(sock, msg, '📊');
+    const { reportMarkdown } = generateLaborPayrollImpactReport(isDetailed ? 'detailed' : 'concise');
+    laborKnowledgeBase.appendGroupMemory('user', senderName, text);
+    laborKnowledgeBase.appendGroupMemory('assistant', config.agentName, reportMarkdown);
+    await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+    await sendReaction(sock, msg, '✅');
+    return true;
+  }
+
   if (lower === '#economia' || lower.startsWith('#economia ')) {
     const arg = lower.replace(/^#economia\s*/i, '').trim();
     const periodDays =
@@ -475,7 +495,39 @@ export async function processLaborGroupMessage(
     .replace(/[\u0300-\u036f]/g, '')
     .trim();
 
-  if (!hasSupportedMedia && text.length > 0 && text.length < 180) {
+  if (!hasSupportedMedia && text.length > 0 && text.length < 360) {
+    const asksPayrollImpact =
+      (normMsgLower.includes('impacto') ||
+        normMsgLower.includes('elevacao') ||
+        normMsgLower.includes('aumento') ||
+        normMsgLower.includes('efeito') ||
+        normMsgLower.includes('quanto vai custar') ||
+        normMsgLower.includes('quanto vai subir')) &&
+      (normMsgLower.includes('folha') || normMsgLower.includes('custo efetivo')) &&
+      (normMsgLower.includes('alterac') ||
+        normMsgLower.includes('mudanc') ||
+        normMsgLower.includes('trabalhist') ||
+        normMsgLower.includes('leis') ||
+        normMsgLower.includes('novas regras') ||
+        normMsgLower.includes('ec 141') ||
+        normMsgLower.includes('2027') ||
+        normMsgLower.includes('5x2') ||
+        normMsgLower.includes('42h'));
+
+    if (asksPayrollImpact) {
+      const isDetailed =
+        normMsgLower.includes('completo') ||
+        normMsgLower.includes('detalh') ||
+        normMsgLower.includes('aprofund');
+      await sendReaction(sock, msg, '📊');
+      const { reportMarkdown } = generateLaborPayrollImpactReport(isDetailed ? 'detailed' : 'concise');
+      laborKnowledgeBase.appendGroupMemory('user', senderName, text);
+      laborKnowledgeBase.appendGroupMemory('assistant', config.agentName, reportMarkdown);
+      await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+      await sendReaction(sock, msg, '✅');
+      return;
+    }
+
     if (
       normMsgLower.includes('poder de economia') ||
       normMsgLower.includes('resumo de economia') ||
@@ -517,6 +569,17 @@ export async function processLaborGroupMessage(
     const media = await extractMediaFromMessage(sock, msg);
     let effectiveUserText = text;
     if (wantsDetailedMode && !hasSupportedMedia && text.length < 80) {
+      const recentMem = laborKnowledgeBase.getGroupMemory().slice(-2);
+      const lastBotMsg = [...recentMem].reverse().find((m) => m.role === 'assistant')?.content || '';
+      if (lastBotMsg.includes('Estudo de Impacto Trabalhista no Custo Efetivo da Folha')) {
+        const { reportMarkdown } = generateLaborPayrollImpactReport('detailed');
+        laborKnowledgeBase.appendGroupMemory('user', senderName, text);
+        laborKnowledgeBase.appendGroupMemory('assistant', config.agentName, reportMarkdown);
+        await sendWhatsAppText(groupJid, reportMarkdown, { quoted: msg, sock });
+        await sendReaction(sock, msg, '✅');
+        return;
+      }
+
       const lastAnalysis = laborKnowledgeBase.listAnalyses(1)[0];
       effectiveUserText =
         `O usuário pediu DETALHAMENTO COMPLETO da última análise trabalhista ("${text}"). ` +

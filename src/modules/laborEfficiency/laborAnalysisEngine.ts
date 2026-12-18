@@ -13,6 +13,7 @@ import {
   LaborAnalysisRecord,
   LaborFinancialMetrics,
 } from './laborKnowledgeBase.js';
+import { buildLaborPayrollImpactSnapshotForPrompt } from './laborPayrollImpactEstimator.js';
 
 export interface LaborRawUploadedFile {
   name: string;
@@ -212,8 +213,17 @@ export async function runLaborEfficiencyAnalysis(
         '\n\n'
       : '';
 
+  const hasNoAttachments =
+    (!input.attachments || input.attachments.length === 0) &&
+    (!input.extractedTextFiles || input.extractedTextFiles.length === 0);
+
+  const payrollImpactBlock = hasNoAttachments
+    ? `${buildLaborPayrollImpactSnapshotForPrompt()}\n\n`
+    : '';
+
   const prompt =
     memoryBlock +
+    payrollImpactBlock +
     textFilesBlock +
     `=== NOVA SOLICITAÇÃO DE ${input.senderName} (${input.channel === 'whatsapp_group' ? 'Grupo EficienciaTrabalhista' : 'Painel Web'}) ===\n` +
     (input.userText?.trim() ||
